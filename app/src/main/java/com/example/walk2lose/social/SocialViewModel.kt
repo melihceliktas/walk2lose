@@ -3,6 +3,7 @@ package com.example.walk2lose.social
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import com.example.walk2lose.UserData
+import com.example.walk2lose.data.ProfilePhotoHelper
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -28,6 +29,9 @@ class SocialViewModel : ViewModel() {
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
 
+    private val _duelChatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val duelChatMessages: StateFlow<List<ChatMessage>> = _duelChatMessages.asStateFlow()
+
     private val _activeDuel = MutableStateFlow<DuelChallenge?>(null)
     val activeDuel: StateFlow<DuelChallenge?> = _activeDuel.asStateFlow()
 
@@ -43,13 +47,19 @@ class SocialViewModel : ViewModel() {
     private val _statusError = MutableStateFlow<String?>(null)
     val statusError: StateFlow<String?> = _statusError.asStateFlow()
 
+    private var listeningUid: String? = null
     private var identityLoaded = false
     private var postsListener: ListenerRegistration? = null
     private var walkersListener: ListenerRegistration? = null
-    private var duelsListener: ListenerRegistration? = null
+    private var createdDuelsListener: ListenerRegistration? = null
+    private var invitedDuelsListener: ListenerRegistration? = null
     private var messagesListener: ListenerRegistration? = null
+    private var duelChatListener: ListenerRegistration? = null
     private var activeDuelListener: ListenerRegistration? = null
     private var myProfileListener: ListenerRegistration? = null
+
+    private var createdDuelsMap: Map<String, DuelChallenge> = emptyMap()
+    private var invitedDuelsMap: Map<String, DuelChallenge> = emptyMap()
 
     val currentUid: String?
         get() = auth.currentUser?.uid
@@ -72,9 +82,22 @@ class SocialViewModel : ViewModel() {
             }
     }
 
+    private fun mergeParticipantDuels() {
+        val merged = (createdDuelsMap + invitedDuelsMap).values
+            .sortedByDescending { it.createdAtMillis }
+        _duels.value = merged
+    }
+
     fun startSocialListeners() {
-        if (auth.currentUser == null) return
-        loadMyPublicIdentity()
+        val uid = auth.currentUser?.uid ?: return
+        if (listeningUid != null && listeningUid != uid) {
+            stopAllListeners()
+        }
+        listeningUid = uid
+
+        if (myProfileListener == null) {
+            loadMyPublicIdentity()
+        }
 
         if (postsListener == null) {
             postsListener = firestore.collection("social_posts")
@@ -107,18 +130,34 @@ class SocialViewModel : ViewModel() {
                 }
         }
 
-        if (duelsListener == null) {
-            duelsListener = firestore.collection("duel_challenges")
-                .orderBy("createdAtMillis", Query.Direction.DESCENDING)
-                .limit(50)
+        // Two single-field participant-scoped listeners satisfy privacy rules without composite indexes
+        if (createdDuelsListener == null) {
+            createdDuelsListener = firestore.collection("duel_challenges")
+                .whereEqualTo("creatorUid", uid)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
-                        Log.e("SocialVM", "Duels listener error", error)
+                        Log.e("SocialVM", "Created duels listener error", error)
                         return@addSnapshotListener
                     }
-                    _duels.value = snapshot?.documents?.mapNotNull { doc ->
+                    createdDuelsMap = snapshot?.documents?.mapNotNull { doc ->
                         doc.toObject(DuelChallenge::class.java)?.copy(id = doc.id)
-                    }.orEmpty()
+                    }?.associateBy { it.id }.orEmpty()
+                    mergeParticipantDuels()
+                }
+        }
+
+        if (invitedDuelsListener == null) {
+            invitedDuelsListener = firestore.collection("duel_challenges")
+                .whereEqualTo("opponentUid", uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.e("SocialVM", "Invited duels listener error", error)
+                        return@addSnapshotListener
+                    }
+                    invitedDuelsMap = snapshot?.documents?.mapNotNull { doc ->
+                        doc.toObject(DuelChallenge::class.java)?.copy(id = doc.id)
+                    }?.associateBy { it.id }.orEmpty()
+                    mergeParticipantDuels()
                 }
         }
     }
@@ -148,6 +187,32 @@ class SocialViewModel : ViewModel() {
         messagesListener = null
     }
 
+    fun startDuelChatListener(roomId: String) {
+        if (roomId.isBlank() || auth.currentUser == null) return
+        duelChatListener?.remove()
+        _duelChatMessages.value = emptyList()
+        duelChatListener = firestore.collection("chat_rooms")
+            .document(roomId)
+            .collection("messages")
+            .orderBy("createdAtMillis", Query.Direction.ASCENDING)
+            .limit(100)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.e("SocialVM", "Duel chat listener error", error)
+                    return@addSnapshotListener
+                }
+                _duelChatMessages.value = snapshot?.documents?.mapNotNull { doc ->
+                    doc.toObject(ChatMessage::class.java)?.copy(id = doc.id)
+                }.orEmpty()
+            }
+    }
+
+    fun stopDuelChatListener() {
+        duelChatListener?.remove()
+        duelChatListener = null
+        _duelChatMessages.value = emptyList()
+    }
+
     fun startActiveDuelListener(duelId: String) {
         if (duelId.isBlank() || auth.currentUser == null) return
         activeDuelListener?.remove()
@@ -159,6 +224,73 @@ class SocialViewModel : ViewModel() {
                     return@addSnapshotListener
                 }
                 _activeDuel.value = doc?.toObject(DuelChallenge::class.java)?.copy(id = doc.id)
+            }
+    }
+
+    fun stopActiveDuelListener() {
+        activeDuelListener?.remove()
+        activeDuelListener = null
+        _activeDuel.value = null
+    }
+
+    fun stopAllListeners() {
+        postsListener?.remove()
+        postsListener = null
+        walkersListener?.remove()
+        walkersListener = null
+        createdDuelsListener?.remove()
+        createdDuelsListener = null
+        invitedDuelsListener?.remove()
+        invitedDuelsListener = null
+        messagesListener?.remove()
+        messagesListener = null
+        duelChatListener?.remove()
+        duelChatListener = null
+        activeDuelListener?.remove()
+        activeDuelListener = null
+        myProfileListener?.remove()
+        myProfileListener = null
+
+        listeningUid = null
+        identityLoaded = false
+        createdDuelsMap = emptyMap()
+        invitedDuelsMap = emptyMap()
+        _posts.value = emptyList()
+        _walkers.value = emptyList()
+        _duels.value = emptyList()
+        _messages.value = emptyList()
+        _duelChatMessages.value = emptyList()
+        _activeDuel.value = null
+        _myDisplayName.value = "Walk2Lose Kullanıcısı"
+        _myInitials.value = "W"
+        _myPhotoBase64.value = ""
+    }
+
+    private fun resolveMyIdentity(onReady: (name: String, initials: String, photoBase64: String) -> Unit) {
+        val uid = auth.currentUser?.uid ?: run {
+            onReady(_myDisplayName.value, _myInitials.value, _myPhotoBase64.value)
+            return
+        }
+        if (identityLoaded) {
+            onReady(_myDisplayName.value, _myInitials.value, _myPhotoBase64.value)
+            return
+        }
+        firestore.collection("public_profiles").document(uid).get()
+            .addOnSuccessListener { snap ->
+                val profile = snap.toObject(PublicProfile::class.java)
+                val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: _myDisplayName.value
+                val initials = profile?.initials?.takeIf { it.isNotBlank() } ?: _myInitials.value
+                val photo = profile?.photoBase64 ?: _myPhotoBase64.value
+                if (profile != null) {
+                    _myDisplayName.value = name
+                    _myInitials.value = initials
+                    _myPhotoBase64.value = photo
+                    identityLoaded = true
+                }
+                onReady(name, initials, photo)
+            }
+            .addOnFailureListener {
+                onReady(_myDisplayName.value, _myInitials.value, _myPhotoBase64.value)
             }
     }
 
@@ -180,14 +312,14 @@ class SocialViewModel : ViewModel() {
             return
         }
 
-        val writePost: (String, String, String) -> Unit = { displayName, initials, photoBase64 ->
+        resolveMyIdentity { displayName, initials, photoBase64 ->
             val docRef = firestore.collection("social_posts").document()
             val postMap = hashMapOf(
                 "id" to docRef.id,
                 "authorUid" to uid,
                 "authorName" to displayName.take(80),
                 "authorInitials" to initials.take(4),
-                "authorPhotoBase64" to photoBase64.take(com.example.walk2lose.data.ProfilePhotoHelper.MAX_BASE64_LENGTH),
+                "authorPhotoBase64" to photoBase64.take(ProfilePhotoHelper.MAX_BASE64_LENGTH),
                 "steps" to steps.coerceIn(1, 500000),
                 "calories" to calories.coerceIn(0, 100000),
                 "duration" to duration.take(20),
@@ -202,28 +334,6 @@ class SocialViewModel : ViewModel() {
                 .addOnFailureListener { e ->
                     Log.e("SocialVM", "Error publishing post", e)
                     onDone(false)
-                }
-        }
-
-        if (identityLoaded) {
-            writePost(_myDisplayName.value, _myInitials.value, _myPhotoBase64.value)
-        } else {
-            firestore.collection("public_profiles").document(uid).get()
-                .addOnSuccessListener { snap ->
-                    val profile = snap.toObject(PublicProfile::class.java)
-                    val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: _myDisplayName.value
-                    val initials = profile?.initials?.takeIf { it.isNotBlank() } ?: _myInitials.value
-                    val photo = profile?.photoBase64 ?: _myPhotoBase64.value
-                    if (profile != null) {
-                        _myDisplayName.value = name
-                        _myInitials.value = initials
-                        _myPhotoBase64.value = photo
-                        identityLoaded = true
-                    }
-                    writePost(name, initials, photo)
-                }
-                .addOnFailureListener {
-                    writePost(_myDisplayName.value, _myInitials.value, _myPhotoBase64.value)
                 }
         }
     }
@@ -243,66 +353,143 @@ class SocialViewModel : ViewModel() {
             }
     }
 
-    fun createDuel(
+    fun sendChallengeOffer(
+        opponent: PublicProfile,
         targetSteps: Int,
         isRoundTrip: Boolean,
-        opponent: PublicProfile? = null,
-        chatRoomToNotify: String? = null,
-        onCreated: (String) -> Unit
+        shareLocation: Boolean = true,
+        onSent: (String) -> Unit,
+        onError: (String) -> Unit = {}
     ) {
-        val uid = auth.currentUser?.uid ?: return
-        val docRef = firestore.collection("duel_challenges").document()
-        val duelMap = hashMapOf(
-            "id" to docRef.id,
-            "creatorUid" to uid,
-            "creatorName" to _myDisplayName.value.take(80),
-            "opponentUid" to (opponent?.uid ?: ""),
-            "opponentName" to (opponent?.displayName?.take(80) ?: ""),
-            "targetSteps" to targetSteps.coerceIn(500, 100000),
-            "isRoundTrip" to isRoundTrip,
-            "status" to "open",
-            "creatorSteps" to 0,
-            "opponentSteps" to 0,
-            "winnerUid" to "",
-            "createdAtMillis" to System.currentTimeMillis()
-        )
-        docRef.set(duelMap)
-            .addOnSuccessListener {
-                if (!chatRoomToNotify.isNullOrBlank()) {
+        val uid = auth.currentUser?.uid ?: run {
+            onError("Oturum bulunamadı.")
+            return
+        }
+        if (opponent.uid.isBlank() || opponent.uid == uid) {
+            onError("Lütfen geçerli bir arkadaş seç.")
+            return
+        }
+        val safeSteps = targetSteps.coerceIn(500, 100000)
+
+        resolveMyIdentity { displayName, _, _ ->
+            val docRef = firestore.collection("duel_challenges").document()
+            val duelMap = hashMapOf(
+                "id" to docRef.id,
+                "creatorUid" to uid,
+                "creatorName" to displayName.take(80),
+                "opponentUid" to opponent.uid,
+                "opponentName" to opponent.displayName.ifBlank { "Arkadaş" }.take(80),
+                "targetSteps" to safeSteps,
+                "isRoundTrip" to isRoundTrip,
+                "status" to "pending",
+                "creatorSteps" to 0,
+                "opponentSteps" to 0,
+                "creatorLat" to 0.0,
+                "creatorLng" to 0.0,
+                "creatorLocationUpdatedAt" to 0L,
+                "opponentLat" to 0.0,
+                "opponentLng" to 0.0,
+                "opponentLocationUpdatedAt" to 0L,
+                "shareLocation" to shareLocation,
+                "winnerUid" to "",
+                "createdAtMillis" to System.currentTimeMillis(),
+                "startedAtMillis" to 0L
+            )
+            docRef.set(duelMap)
+                .addOnSuccessListener {
                     val modeText = if (isRoundTrip) "Gidiş-Dönüş" else "Tek Yön"
+                    val dmRoomId = buildDirectRoomId(uid, opponent.uid)
                     sendChatMessage(
-                        roomId = chatRoomToNotify,
-                        text = "Seni %,d adımlık %s canlı düelloya davet ediyorum!".format(targetSteps, modeText),
+                        roomId = dmRoomId,
+                        text = "Seni %,d adımlık %s canlı yürüyüş düellosuna davet ediyorum!".format(safeSteps, modeText),
                         type = "duel_invite",
                         duelId = docRef.id,
-                        targetSteps = targetSteps
+                        targetSteps = safeSteps
                     )
+                    onSent(docRef.id)
                 }
-                onCreated(docRef.id)
-            }
+                .addOnFailureListener { e ->
+                    Log.e("SocialVM", "Error sending challenge offer", e)
+                    onError("Teklif gönderilemedi.")
+                }
+        }
+    }
+
+    fun acceptDuel(
+        duelId: String,
+        onAccepted: () -> Unit,
+        onError: (String) -> Unit = {}
+    ) {
+        val uid = auth.currentUser?.uid ?: return
+        resolveMyIdentity { displayName, _, _ ->
+            val updates = hashMapOf<String, Any>(
+                "opponentUid" to uid,
+                "opponentName" to displayName.take(80),
+                "status" to "active",
+                "startedAtMillis" to System.currentTimeMillis()
+            )
+            firestore.collection("duel_challenges").document(duelId)
+                .update(updates)
+                .addOnSuccessListener { onAccepted() }
+                .addOnFailureListener { e ->
+                    Log.e("SocialVM", "Error accepting duel", e)
+                    onError("Teklif kabul edilemedi.")
+                }
+        }
+    }
+
+    fun declineDuel(duelId: String, onDone: () -> Unit = {}) {
+        if (auth.currentUser == null || duelId.isBlank()) return
+        firestore.collection("duel_challenges").document(duelId)
+            .update("status", "declined")
+            .addOnSuccessListener { onDone() }
             .addOnFailureListener { e ->
-                Log.e("SocialVM", "Error creating duel", e)
+                Log.e("SocialVM", "Error declining duel", e)
             }
     }
 
-    fun acceptDuel(duelId: String, onAccepted: () -> Unit) {
+    fun cancelDuel(duelId: String, onDone: () -> Unit = {}) {
+        if (auth.currentUser == null || duelId.isBlank()) return
+        firestore.collection("duel_challenges").document(duelId)
+            .update("status", "cancelled")
+            .addOnSuccessListener { onDone() }
+            .addOnFailureListener { e ->
+                Log.e("SocialVM", "Error cancelling duel", e)
+            }
+    }
+
+    fun updateDuelLocation(duelId: String, latitude: Double, longitude: Double) {
         val uid = auth.currentUser?.uid ?: return
-        val updates = hashMapOf<String, Any>(
-            "opponentUid" to uid,
-            "opponentName" to _myDisplayName.value.take(80),
-            "status" to "active"
-        )
+        val duel = _activeDuel.value ?: return
+        if (duel.id != duelId || duel.status != "active" || !duel.shareLocation) return
+        if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return
+
+        val now = System.currentTimeMillis()
+        val updates: Map<String, Any> = when (uid) {
+            duel.creatorUid -> mapOf(
+                "creatorLat" to latitude,
+                "creatorLng" to longitude,
+                "creatorLocationUpdatedAt" to now
+            )
+            duel.opponentUid -> mapOf(
+                "opponentLat" to latitude,
+                "opponentLng" to longitude,
+                "opponentLocationUpdatedAt" to now
+            )
+            else -> return
+        }
+
         firestore.collection("duel_challenges").document(duelId)
             .update(updates)
-            .addOnSuccessListener { onAccepted() }
             .addOnFailureListener { e ->
-                Log.e("SocialVM", "Error accepting duel", e)
+                Log.e("SocialVM", "Error updating duel location", e)
             }
     }
 
     fun updateDuelProgress(duelId: String, currentSteps: Int, targetSteps: Int) {
         val uid = auth.currentUser?.uid ?: return
         val duel = _activeDuel.value ?: return
+        if (duel.id != duelId || duel.status != "active") return
         val safeSteps = currentSteps.coerceIn(0, 500000)
 
         val updates = hashMapOf<String, Any>()
@@ -312,7 +499,7 @@ class SocialViewModel : ViewModel() {
             else -> return
         }
 
-        if (safeSteps >= targetSteps && duel.winnerUid.isEmpty() && duel.status != "completed") {
+        if (safeSteps >= targetSteps && duel.winnerUid.isEmpty()) {
             updates["winnerUid"] = uid
             updates["status"] = "completed"
         }
@@ -335,35 +522,32 @@ class SocialViewModel : ViewModel() {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
 
-        val docRef = firestore.collection("chat_rooms")
-            .document(roomId)
-            .collection("messages")
-            .document()
+        resolveMyIdentity { displayName, _, _ ->
+            val docRef = firestore.collection("chat_rooms")
+                .document(roomId)
+                .collection("messages")
+                .document()
 
-        val msgMap = hashMapOf(
-            "id" to docRef.id,
-            "senderUid" to uid,
-            "senderName" to _myDisplayName.value.take(80),
-            "text" to trimmed.take(500),
-            "type" to type,
-            "duelId" to duelId.take(100),
-            "targetSteps" to targetSteps.coerceIn(0, 100000),
-            "createdAtMillis" to System.currentTimeMillis()
-        )
-        docRef.set(msgMap)
-            .addOnFailureListener { e ->
-                Log.e("SocialVM", "Error sending message", e)
-            }
+            val msgMap = hashMapOf(
+                "id" to docRef.id,
+                "senderUid" to uid,
+                "senderName" to displayName.take(80),
+                "text" to trimmed.take(500),
+                "type" to type,
+                "duelId" to duelId.take(100),
+                "targetSteps" to targetSteps.coerceIn(0, 100000),
+                "createdAtMillis" to System.currentTimeMillis()
+            )
+            docRef.set(msgMap)
+                .addOnFailureListener { e ->
+                    Log.e("SocialVM", "Error sending message", e)
+                }
+        }
     }
 
     override fun onCleared() {
         super.onCleared()
-        postsListener?.remove()
-        walkersListener?.remove()
-        duelsListener?.remove()
-        messagesListener?.remove()
-        activeDuelListener?.remove()
-        myProfileListener?.remove()
+        stopAllListeners()
     }
 
     companion object {
@@ -387,7 +571,7 @@ class SocialViewModel : ViewModel() {
                 "initials" to initials.take(4),
                 "totalSteps" to totalSteps.coerceIn(0, 50_000_000),
                 "totalCalories" to totalCalories.coerceIn(0, 10_000_000),
-                "photoBase64" to userData.photoBase64.take(com.example.walk2lose.data.ProfilePhotoHelper.MAX_BASE64_LENGTH)
+                "photoBase64" to userData.photoBase64.take(ProfilePhotoHelper.MAX_BASE64_LENGTH)
             )
             FirebaseFirestore.getInstance()
                 .collection("public_profiles")

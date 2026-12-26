@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -92,6 +93,8 @@ fun SocialScreen(
     val myUid = socialViewModel.currentUid.orEmpty()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var offerTarget by remember { mutableStateOf<Triple<PublicProfile, Int, Boolean>?>(null) }
+    var isSendingOffer by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         socialViewModel.startSocialListeners()
@@ -202,22 +205,17 @@ fun SocialScreen(
                         },
                         onChallengeAuthor = { post ->
                             if (post.authorUid != myUid) {
-                                val target = PublicProfile(
+                                val target = walkersByUid[post.authorUid] ?: PublicProfile(
                                     uid = post.authorUid,
                                     displayName = post.authorName,
                                     initials = post.authorInitials,
-                                    photoBase64 = walkersByUid[post.authorUid]?.photoBase64 ?: post.authorPhotoBase64
+                                    photoBase64 = post.authorPhotoBase64
                                 )
-                                val roomId = buildDirectRoomId(myUid, post.authorUid)
-                                socialViewModel.createDuel(
-                                    targetSteps = post.steps.coerceIn(1000, 15000),
-                                    isRoundTrip = post.routeMode.contains("Dönüş"),
-                                    opponent = target,
-                                    chatRoomToNotify = roomId
-                                ) { duelId ->
-                                    Toast.makeText(context, "Düello daveti gönderildi!", Toast.LENGTH_SHORT).show()
-                                    navController.navigate("challenge/${post.steps.coerceIn(1000, 15000)}/true?duelId=$duelId")
-                                }
+                                offerTarget = Triple(
+                                    target,
+                                    post.steps.coerceIn(1500, 10000),
+                                    post.routeMode.contains("Dönüş")
+                                )
                             } else {
                                 navController.navigate("duels")
                             }
@@ -253,21 +251,48 @@ fun SocialScreen(
                             navController.navigate("chat/$roomId/$title")
                         },
                         onDuel = { walker ->
-                            val roomId = buildDirectRoomId(myUid, walker.uid)
-                            socialViewModel.createDuel(
-                                targetSteps = 3000,
-                                isRoundTrip = true,
-                                opponent = walker,
-                                chatRoomToNotify = roomId
-                            ) { duelId ->
-                                Toast.makeText(context, "${walker.displayName} kişisine 3.000 adımlık düello gönderildi!", Toast.LENGTH_SHORT).show()
-                                navController.navigate("challenge/3000/true?duelId=$duelId")
-                            }
+                            offerTarget = Triple(walker, 3000, true)
                         }
                     )
                 }
             }
         }
+    }
+
+    val pendingOffer = offerTarget
+    if (pendingOffer != null) {
+        SendChallengeOfferSheet(
+            walkers = walkers,
+            myUid = myUid,
+            preselectedFriend = pendingOffer.first,
+            initialSteps = pendingOffer.second,
+            initialRoundTrip = pendingOffer.third,
+            isSending = isSendingOffer,
+            onDismiss = { offerTarget = null },
+            onSendOffer = { opponent, targetSteps, isRoundTrip, shareLocation ->
+                isSendingOffer = true
+                socialViewModel.sendChallengeOffer(
+                    opponent = opponent,
+                    targetSteps = targetSteps,
+                    isRoundTrip = isRoundTrip,
+                    shareLocation = shareLocation,
+                    onSent = { duelId ->
+                        isSendingOffer = false
+                        offerTarget = null
+                        Toast.makeText(
+                            context,
+                            "${opponent.displayName} kişisine teklif gönderildi!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        navController.navigate("duel_lobby/$duelId")
+                    },
+                    onError = { msg ->
+                        isSendingOffer = false
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+        )
     }
 }
 

@@ -33,11 +33,19 @@ data class DuelChallenge(
     val opponentName: String = "",
     val targetSteps: Int = 3000,
     val isRoundTrip: Boolean = true,
-    val status: String = "open", // "open" | "active" | "completed" | "cancelled"
+    val status: String = "pending", // "pending" | "open" | "active" | "declined" | "completed" | "cancelled"
     val creatorSteps: Int = 0,
     val opponentSteps: Int = 0,
+    val creatorLat: Double = 0.0,
+    val creatorLng: Double = 0.0,
+    val creatorLocationUpdatedAt: Long = 0L,
+    val opponentLat: Double = 0.0,
+    val opponentLng: Double = 0.0,
+    val opponentLocationUpdatedAt: Long = 0L,
+    val shareLocation: Boolean = true,
     val winnerUid: String = "",
-    val createdAtMillis: Long = 0L
+    val createdAtMillis: Long = 0L,
+    val startedAtMillis: Long = 0L
 )
 
 data class ChatMessage(
@@ -53,6 +61,16 @@ data class ChatMessage(
 
 fun buildDirectRoomId(uidA: String, uidB: String): String {
     return if (uidA <= uidB) "dm_${uidA}_${uidB}" else "dm_${uidB}_${uidA}"
+}
+
+fun extractPeerUidFromDirectRoom(roomId: String, myUid: String): String? {
+    if (!roomId.startsWith("dm_") || myUid.isBlank()) return null
+    val rest = roomId.removePrefix("dm_")
+    return when {
+        rest.startsWith("${myUid}_") -> rest.removePrefix("${myUid}_").takeIf { it.isNotBlank() }
+        rest.endsWith("_$myUid") -> rest.removeSuffix("_$myUid").takeIf { it.isNotBlank() }
+        else -> null
+    }
 }
 
 fun buildInitials(firstName: String, lastName: String): String {

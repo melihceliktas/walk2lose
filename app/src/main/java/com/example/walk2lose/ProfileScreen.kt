@@ -76,6 +76,7 @@ import com.example.walk2lose.data.AppPreferences
 import com.example.walk2lose.data.ProfilePhotoHelper
 import com.example.walk2lose.data.ThemeMode
 import com.example.walk2lose.social.ShareCardGenerator
+import com.example.walk2lose.social.SocialViewModel
 import com.example.walk2lose.social.buildInitials
 import com.example.walk2lose.ui.components.ResponsiveContentContainer
 import com.example.walk2lose.ui.components.StaggeredEntrance
@@ -96,7 +97,8 @@ import java.util.Locale
 @Composable
 fun ProfileScreen(
     navController: NavController,
-    viewModel: ProfileViewModel = viewModel()
+    viewModel: ProfileViewModel = viewModel(),
+    socialViewModel: SocialViewModel = viewModel()
 ) {
     LaunchedEffect(Unit) {
         viewModel.loadUserData()
@@ -418,6 +420,7 @@ fun ProfileScreen(
                     // Sign Out Button
                     OutlinedButton(
                         onClick = {
+                            socialViewModel.stopAllListeners()
                             viewModel.signOut()
                             navController.navigate("login") {
                                 popUpTo(0) { inclusive = true }

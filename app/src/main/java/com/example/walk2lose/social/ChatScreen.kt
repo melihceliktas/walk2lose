@@ -1,7 +1,9 @@
 package com.example.walk2lose.social
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -33,6 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -51,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.walk2lose.ui.components.ResponsiveContentContainer
+import com.example.walk2lose.ui.components.UserAvatar
 import com.example.walk2lose.ui.components.rememberAdaptiveWindowInfo
 import com.example.walk2lose.ui.theme.CoralSecondary
 import com.example.walk2lose.ui.theme.EmeraldPrimary
@@ -74,10 +81,26 @@ fun ChatScreen(
     navController: NavController,
     socialViewModel: SocialViewModel = viewModel()
 ) {
+    val context = LocalContext.current
     val windowInfo = rememberAdaptiveWindowInfo()
     val messages by socialViewModel.messages.collectAsState()
+    val duels by socialViewModel.duels.collectAsState()
+    val walkers by socialViewModel.walkers.collectAsState()
     val myUid = socialViewModel.currentUid.orEmpty()
+
+    val peerUid = remember(roomId, myUid) { extractPeerUidFromDirectRoom(roomId, myUid) }
+    val peerProfile = remember(walkers, peerUid) { peerUid?.let { uid -> walkers.find { it.uid == uid } } }
+    val activeDuelWithPeer = remember(duels, myUid, peerUid) {
+        if (peerUid == null) null else duels.firstOrNull {
+            it.status == "active" &&
+                ((it.creatorUid == myUid && it.opponentUid == peerUid) ||
+                    (it.creatorUid == peerUid && it.opponentUid == myUid))
+        }
+    }
+
     var inputText by rememberSaveable { mutableStateOf("") }
+    var showOfferSheet by remember { mutableStateOf(false) }
+    var isSendingOffer by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val bubbleMaxWidth = (windowInfo.widthDp * 0.78f).coerceIn(220.dp, 460.dp)
 
@@ -97,12 +120,24 @@ fun ChatScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
-                    Text(
-                        text = roomTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (peerProfile != null) {
+                            UserAvatar(
+                                photoBase64 = peerProfile.photoBase64,
+                                initials = peerProfile.initials.ifBlank { roomTitle.take(1).uppercase() },
+                                size = 32.dp
+                            )
+                        }
+                        Text(
+                            text = roomTitle,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
@@ -110,19 +145,10 @@ fun ChatScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            socialViewModel.createDuel(
-                                targetSteps = 3000,
-                                isRoundTrip = true,
-                                opponent = null,
-                                chatRoomToNotify = roomId
-                            ) { _ -> }
-                        }
-                    ) {
+                    IconButton(onClick = { showOfferSheet = true }) {
                         Icon(
                             imageVector = Icons.Default.Bolt,
-                            contentDescription = "Düello Daveti Gönder",
+                            contentDescription = "Challenge Teklifi Gönder",
                             tint = CoralSecondary
                         )
                     }
@@ -141,6 +167,41 @@ fun ChatScreen(
                 .imePadding()
                 .navigationBarsPadding()
         ) {
+            // Sticky banner when a live duel with this friend is active
+            if (activeDuelWithPeer != null) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            navController.navigate(
+                                "challenge/${activeDuelWithPeer.targetSteps}/${activeDuelWithPeer.isRoundTrip}?duelId=${activeDuelWithPeer.id}"
+                            )
+                        },
+                    color = EmeraldPrimary
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Canlı Düello Aktif • Haritaya Dön",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+            }
+
             ResponsiveContentContainer(
                 maxWidth = 760.dp,
                 modifier = Modifier.weight(1f)
@@ -153,7 +214,7 @@ fun ChatScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "İlk mesajı yaz veya sağ üstteki ⚡ butonuyla canlı düello daveti gönder!",
+                            text = "İlk mesajı yaz veya sağ üstteki ⚡ butonuyla canlı düello teklifi gönder!",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -172,18 +233,40 @@ fun ChatScreen(
                         items(messages, key = { it.id }) { msg ->
                             val isMe = msg.senderUid == myUid
                             if (msg.type == "duel_invite" && msg.duelId.isNotBlank()) {
+                                val linkedDuel = duels.find { it.id == msg.duelId }
                                 DuelInviteBubble(
                                     message = msg,
+                                    linkedDuel = linkedDuel,
                                     isMe = isMe,
                                     maxWidth = bubbleMaxWidth,
-                                    onAcceptAndRace = {
-                                        if (isMe) {
-                                            navController.navigate("challenge/${msg.targetSteps.coerceAtLeast(1000)}/true?duelId=${msg.duelId}")
-                                        } else {
-                                            socialViewModel.acceptDuel(msg.duelId) {
-                                                navController.navigate("challenge/${msg.targetSteps.coerceAtLeast(1000)}/true?duelId=${msg.duelId}")
-                                            }
+                                    onAccept = {
+                                        socialViewModel.acceptDuel(
+                                            duelId = msg.duelId,
+                                            onAccepted = {
+                                                val steps = linkedDuel?.targetSteps ?: msg.targetSteps.coerceAtLeast(1000)
+                                                val roundTrip = linkedDuel?.isRoundTrip ?: true
+                                                navController.navigate("challenge/$steps/$roundTrip?duelId=${msg.duelId}")
+                                            },
+                                            onError = { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+                                        )
+                                    },
+                                    onDecline = {
+                                        socialViewModel.declineDuel(msg.duelId) {
+                                            Toast.makeText(context, "Teklif reddedildi.", Toast.LENGTH_SHORT).show()
                                         }
+                                    },
+                                    onCancel = {
+                                        socialViewModel.cancelDuel(msg.duelId) {
+                                            Toast.makeText(context, "Teklif iptal edildi.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    onOpenLobby = {
+                                        navController.navigate("duel_lobby/${msg.duelId}")
+                                    },
+                                    onEnterRace = {
+                                        val steps = linkedDuel?.targetSteps ?: msg.targetSteps.coerceAtLeast(1000)
+                                        val roundTrip = linkedDuel?.isRoundTrip ?: true
+                                        navController.navigate("challenge/$steps/$roundTrip?duelId=${msg.duelId}")
                                     }
                                 )
                             } else {
@@ -244,6 +327,34 @@ fun ChatScreen(
             }
         }
     }
+
+    if (showOfferSheet) {
+        SendChallengeOfferSheet(
+            walkers = walkers,
+            myUid = myUid,
+            preselectedFriend = peerProfile,
+            isSending = isSendingOffer,
+            onDismiss = { showOfferSheet = false },
+            onSendOffer = { opponent, targetSteps, isRoundTrip, shareLocation ->
+                isSendingOffer = true
+                socialViewModel.sendChallengeOffer(
+                    opponent = opponent,
+                    targetSteps = targetSteps,
+                    isRoundTrip = isRoundTrip,
+                    shareLocation = shareLocation,
+                    onSent = { _ ->
+                        isSendingOffer = false
+                        showOfferSheet = false
+                        Toast.makeText(context, "Teklif sohbete gönderildi!", Toast.LENGTH_SHORT).show()
+                    },
+                    onError = { msg ->
+                        isSendingOffer = false
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                )
+            }
+        )
+    }
 }
 
 @Composable
@@ -297,10 +408,17 @@ private fun ChatBubble(message: ChatMessage, isMe: Boolean, maxWidth: Dp) {
 @Composable
 private fun DuelInviteBubble(
     message: ChatMessage,
+    linkedDuel: DuelChallenge?,
     isMe: Boolean,
     maxWidth: Dp,
-    onAcceptAndRace: () -> Unit
+    onAccept: () -> Unit,
+    onDecline: () -> Unit,
+    onCancel: () -> Unit,
+    onOpenLobby: () -> Unit,
+    onEnterRace: () -> Unit
 ) {
+    val status = linkedDuel?.status ?: "pending"
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start
@@ -309,7 +427,14 @@ private fun DuelInviteBubble(
             modifier = Modifier.widthIn(max = maxWidth),
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.5.dp, CoralSecondary.copy(alpha = 0.6f)),
+            border = BorderStroke(
+                width = 1.5.dp,
+                color = when (status) {
+                    "active" -> EmeraldPrimary.copy(alpha = 0.7f)
+                    "pending" -> CoralSecondary.copy(alpha = 0.65f)
+                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                }
+            ),
             tonalElevation = 3.dp
         ) {
             Column(
@@ -321,33 +446,101 @@ private fun DuelInviteBubble(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Bolt,
+                        imageVector = if (status == "pending" && isMe) Icons.Default.HourglassTop else Icons.Default.Bolt,
                         contentDescription = null,
-                        tint = CoralSecondary,
+                        tint = if (status == "active") EmeraldPrimary else CoralSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "CANLI DÜELLO DAVETİ",
+                        text = when (status) {
+                            "active" -> "CANLI DÜELLO AKTİF"
+                            "declined" -> "TEKLİF REDDEDİLDİ"
+                            "cancelled" -> "TEKLİF İPTAL EDİLDİ"
+                            "completed" -> "DÜELLO TAMAMLANDI"
+                            else -> if (isMe) "ONAY BEKLENİYOR" else "CANLI DÜELLO TEKLİFİ"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = CoralSecondary
+                        color = when (status) {
+                            "active" -> EmeraldPrimary
+                            "pending" -> CoralSecondary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                 }
+
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                Button(
-                    onClick = onAcceptAndRace,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CoralSecondary)
-                ) {
-                    Text(
-                        text = if (isMe) "Düelloya Gir" else "Kabul Et & Yarış",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-                    )
+
+                when (status) {
+                    "pending" -> {
+                        if (isMe) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onCancel,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) {
+                                    Text("İptal", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                                }
+                                Button(
+                                    onClick = onOpenLobby,
+                                    modifier = Modifier.weight(1.3f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = CoralSecondary),
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) {
+                                    Text("Bekleme Odası", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onDecline,
+                                    modifier = Modifier.weight(0.9f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) {
+                                    Text("Reddet", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                                }
+                                Button(
+                                    onClick = onAccept,
+                                    modifier = Modifier.weight(1.4f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) {
+                                    Text("Kabul Et & Başla", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
+                    "active" -> {
+                        Button(
+                            onClick = onEnterRace,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                        ) {
+                            Text(
+                                text = "Yarışa Gir",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+
+                    else -> Unit
                 }
             }
         }

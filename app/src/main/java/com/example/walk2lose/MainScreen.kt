@@ -1,6 +1,8 @@
 package com.example.walk2lose
 
+import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -9,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -26,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DarkMode
@@ -39,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -50,6 +55,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +73,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import com.example.walk2lose.data.AppPreferences
 import com.example.walk2lose.data.ThemeMode
+import com.example.walk2lose.social.SocialViewModel
+import com.example.walk2lose.social.buildDirectRoomId
 import com.example.walk2lose.social.buildInitials
 import com.example.walk2lose.ui.components.ResponsiveContentContainer
 import com.example.walk2lose.ui.components.StaggeredEntrance
@@ -84,14 +93,25 @@ import kotlin.math.roundToInt
 @Composable
 fun MainScreen(
     navController: NavHostController,
-    viewModel: ProfileViewModel = viewModel()
+    viewModel: ProfileViewModel = viewModel(),
+    socialViewModel: SocialViewModel = viewModel()
 ) {
-    LaunchedEffect(Unit) { viewModel.loadUserData() }
+    LaunchedEffect(Unit) {
+        viewModel.loadUserData()
+        socialViewModel.startSocialListeners()
+    }
 
+    val context = LocalContext.current
     val windowInfo = rememberAdaptiveWindowInfo()
     val userData by viewModel.userData.collectAsState()
     val dailyCalories by viewModel.getTodayCaloriesFlow().collectAsState()
     val dailySteps by viewModel.getTodayStepsFlow().collectAsState()
+    val duels by socialViewModel.duels.collectAsState()
+    val walkers by socialViewModel.walkers.collectAsState()
+    val myUid = socialViewModel.currentUid.orEmpty()
+    val incomingOffer = remember(duels, myUid) {
+        duels.firstOrNull { it.status == "pending" && it.opponentUid == myUid }
+    }
     val isDark = LocalIsDarkTheme.current
     var customSteps by rememberSaveable { mutableFloatStateOf(5000f) }
     var pendingSelectedSteps by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -375,6 +395,104 @@ fun MainScreen(
                                 value = if ((userData?.weight ?: 0) > 0) "${userData?.weight} kg" else "--",
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                }
+            }
+
+            // Incoming Friend Challenge Offer Banner (only shown when a friend invites you)
+            if (incomingOffer != null) {
+                val senderProfile = walkers.find { it.uid == incomingOffer.creatorUid }
+                val senderInitials = senderProfile?.initials?.ifBlank { incomingOffer.creatorName.take(1).uppercase() }
+                    ?: incomingOffer.creatorName.take(1).uppercase()
+                val dmRoomId = buildDirectRoomId(myUid, incomingOffer.creatorUid)
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 4.dp,
+                    border = BorderStroke(1.5.dp, CoralSecondary.copy(alpha = 0.65f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            UserAvatar(
+                                photoBase64 = senderProfile?.photoBase64.orEmpty(),
+                                initials = senderInitials,
+                                size = 46.dp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "GELEN DÜELLO TEKLİFİ",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = CoralSecondary
+                                )
+                                Text(
+                                    text = "${incomingOffer.creatorName} seni %,d adımlık düelloya davet etti!".format(incomingOffer.targetSteps),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = (if (incomingOffer.isRoundTrip) "Gidiş-Dönüş" else "Tek Yön") +
+                                        if (incomingOffer.shareLocation) " • Canlı Konum" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    navController.navigate("chat/$dmRoomId/${Uri.encode(incomingOffer.creatorName.ifBlank { "Arkadaş" })}")
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Chat,
+                                    contentDescription = "Sohbet",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    socialViewModel.declineDuel(incomingOffer.id) {
+                                        Toast.makeText(context, "Teklif reddedildi.", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).height(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Text("Reddet", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = {
+                                    socialViewModel.acceptDuel(
+                                        duelId = incomingOffer.id,
+                                        onAccepted = {
+                                            navController.navigate(
+                                                "challenge/${incomingOffer.targetSteps}/${incomingOffer.isRoundTrip}?duelId=${incomingOffer.id}"
+                                            )
+                                        },
+                                        onError = { msg ->
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                },
+                                modifier = Modifier.weight(1.3f).height(44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                                contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Text("Kabul Et", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

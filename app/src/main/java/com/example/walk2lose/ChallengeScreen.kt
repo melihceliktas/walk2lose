@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.os.Build
 import android.os.Looper
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
@@ -26,18 +27,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,26 +52,37 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +90,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -91,13 +110,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.walk2lose.social.DuelMapMarkerHelper
 import com.example.walk2lose.social.SocialViewModel
+import com.example.walk2lose.social.buildDirectRoomId
 import com.example.walk2lose.ui.components.ResponsiveContentContainer
+import com.example.walk2lose.ui.components.UserAvatar
 import com.example.walk2lose.ui.components.rememberAdaptiveWindowInfo
 import com.example.walk2lose.ui.theme.CoralSecondary
 import com.example.walk2lose.ui.theme.EmeraldBright
 import com.example.walk2lose.ui.theme.EmeraldPrimary
-import com.example.walk2lose.ui.theme.IndigoTertiary
 import com.example.walk2lose.ui.theme.LocalIsDarkTheme
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -117,6 +138,7 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
@@ -127,6 +149,11 @@ import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionColor
 import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionHeight
 import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionOpacity
 import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionVerticalGradient
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.iconSize
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
@@ -138,6 +165,9 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -150,6 +180,7 @@ private const val SOURCE_RETURN = "source-return"
 private const val SOURCE_START = "source-start"
 private const val SOURCE_USER = "source-user"
 private const val SOURCE_TARGET = "source-target"
+private const val SOURCE_OPPONENT = "source-opponent"
 
 private const val LAYER_RETURN_CASING = "layer-return-casing"
 private const val LAYER_RETURN_LINE = "layer-return-line"
@@ -161,12 +192,15 @@ private const val LAYER_TARGET_OUTER = "layer-target-outer"
 private const val LAYER_TARGET_INNER = "layer-target-inner"
 private const val LAYER_USER_HALO = "layer-user-halo"
 private const val LAYER_USER_PUCK = "layer-user-puck"
+private const val LAYER_OPPONENT_PULSE = "layer-opponent-pulse"
+private const val LAYER_OPPONENT_PIN = "layer-opponent-pin"
+private const val IMAGE_OPPONENT_PIN = "image-opponent-pin"
 
 private val NavBannerDark = Color(0xFF1C1C1E)
 private val NavBlue = Color(0xFF007AFF)
 
 @RequiresApi(Build.VERSION_CODES.O)
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ChallengeScreen(
     selectedSteps: Int,
@@ -186,6 +220,38 @@ fun ChallengeScreen(
 
     val userData by udviewModel.userData.collectAsState()
     val activeDuel by socialViewModel.activeDuel.collectAsState()
+    val walkers by socialViewModel.walkers.collectAsState()
+    val duelChatMessages by socialViewModel.duelChatMessages.collectAsState()
+    val myInitials by socialViewModel.myInitials.collectAsState()
+    val myPhotoBase64 by socialViewModel.myPhotoBase64.collectAsState()
+    val myUid = socialViewModel.currentUid.orEmpty()
+
+    val isDuelCreator = activeDuel?.creatorUid == myUid
+    val opponentUid = remember(activeDuel, myUid) {
+        val duel = activeDuel ?: return@remember ""
+        if (duel.creatorUid == myUid) duel.opponentUid else duel.creatorUid
+    }
+    val opponentName = remember(activeDuel, myUid) {
+        val duel = activeDuel ?: return@remember "Rakip"
+        if (duel.creatorUid == myUid) duel.opponentName.ifBlank { "Rakip" } else duel.creatorName.ifBlank { "Rakip" }
+    }
+    val opponentProfile = remember(walkers, opponentUid) {
+        if (opponentUid.isBlank()) null else walkers.find { it.uid == opponentUid }
+    }
+    val opponentLocation = remember(activeDuel, myUid) {
+        val duel = activeDuel ?: return@remember null
+        if (!duel.shareLocation) return@remember null
+        val lat = if (duel.creatorUid == myUid) duel.opponentLat else duel.creatorLat
+        val lng = if (duel.creatorUid == myUid) duel.opponentLng else duel.creatorLng
+        val updatedAt = if (duel.creatorUid == myUid) duel.opponentLocationUpdatedAt else duel.creatorLocationUpdatedAt
+        if (updatedAt > 0L && lat != 0.0 && lng != 0.0) LatLng(lat, lng) else null
+    }
+    val duelDmRoomId = remember(myUid, opponentUid) {
+        if (duelId.isNotBlank() && myUid.isNotBlank() && opponentUid.isNotBlank()) {
+            buildDirectRoomId(myUid, opponentUid)
+        } else ""
+    }
+
     val routePlan by viewModel.routePlan.collectAsState()
     val phase by viewModel.phase.collectAsState()
     val isRouteLoading by viewModel.isRouteLoading.collectAsState()
@@ -193,10 +259,50 @@ fun ChallengeScreen(
     val elapsed by viewModel.elapsedTime.collectAsState()
     val isPaused by viewModel.isPaused.collectAsState()
     var lastSyncedDuelSteps by remember { mutableIntStateOf(0) }
+    var lastLocationSyncMillis by remember { mutableLongStateOf(0L) }
+    var lastSyncedLocation by remember { mutableStateOf<LatLng?>(null) }
+    var showInDuelChatSheet by remember { mutableStateOf(false) }
+    var seenChatCount by remember { mutableIntStateOf(0) }
+    var hasRedirectedPending by remember { mutableStateOf(false) }
 
-    LaunchedEffect(duelId) {
+    DisposableEffect(duelId) {
         if (duelId.isNotBlank()) {
             socialViewModel.startActiveDuelListener(duelId)
+        }
+        onDispose {
+            if (duelId.isNotBlank()) {
+                socialViewModel.stopActiveDuelListener()
+            }
+        }
+    }
+
+    // Never allow entering a race while offer is still awaiting friend approval
+    LaunchedEffect(duelId, activeDuel?.status, activeDuel?.id) {
+        val duel = activeDuel
+        if (duelId.isNotBlank() && duel != null && duel.id == duelId &&
+            duel.status == "pending" && !hasRedirectedPending
+        ) {
+            hasRedirectedPending = true
+            navController.navigate("duel_lobby/$duelId") {
+                popUpTo("challenge/{steps}/{isRoundTrip}?duelId={duelId}") { inclusive = true }
+            }
+        }
+    }
+
+    DisposableEffect(duelDmRoomId) {
+        if (duelDmRoomId.isNotBlank()) {
+            socialViewModel.startDuelChatListener(duelDmRoomId)
+        }
+        onDispose {
+            if (duelDmRoomId.isNotBlank()) {
+                socialViewModel.stopDuelChatListener()
+            }
+        }
+    }
+
+    LaunchedEffect(showInDuelChatSheet, duelChatMessages.size) {
+        if (showInDuelChatSheet) {
+            seenChatCount = duelChatMessages.size
         }
     }
 
@@ -289,6 +395,7 @@ fun ChallengeScreen(
                     style.addSource(GeoJsonSource(SOURCE_START))
                     style.addSource(GeoJsonSource(SOURCE_TARGET))
                     style.addSource(GeoJsonSource(SOURCE_USER))
+                    style.addSource(GeoJsonSource(SOURCE_OPPONENT))
 
                     // Return-to-start route (Emerald green)
                     style.addLayer(
@@ -375,6 +482,24 @@ fun ChallengeScreen(
                             circleColor("#007AFF"),
                             circleStrokeColor("#FFFFFF"),
                             circleStrokeWidth(3f)
+                        )
+                    )
+
+                    // Opponent live location pulsing ring + custom avatar pin
+                    style.addLayer(
+                        CircleLayer(LAYER_OPPONENT_PULSE, SOURCE_OPPONENT).withProperties(
+                            circleRadius(18f),
+                            circleColor("#EA580C"),
+                            circleOpacity(0.28f)
+                        )
+                    )
+                    style.addLayer(
+                        SymbolLayer(LAYER_OPPONENT_PIN, SOURCE_OPPONENT).withProperties(
+                            iconImage(IMAGE_OPPONENT_PIN),
+                            iconAllowOverlap(true),
+                            iconIgnorePlacement(true),
+                            iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                            iconSize(0.6f)
                         )
                     )
 
@@ -471,6 +596,57 @@ fun ChallengeScreen(
         val origin = userLocation
         if (origin != null && routePlan == null && !isRouteLoading && routeError == null) {
             viewModel.generateRoute(origin, selectedSteps, userHeightCm, isRoundTrip)
+        }
+    }
+
+    // Register friend's custom avatar pin image on MapLibre style
+    LaunchedEffect(mapStyleReady, opponentProfile, opponentName, duelId) {
+        if (duelId.isBlank()) return@LaunchedEffect
+        val style = mapLibreMap?.style ?: return@LaunchedEffect
+        val initials = opponentProfile?.initials?.ifBlank { opponentName.take(1).uppercase() }
+            ?: opponentName.take(1).uppercase()
+        val pinBitmap = DuelMapMarkerHelper.createOpponentPinBitmap(
+            displayName = opponentName,
+            initials = initials,
+            photoBase64 = opponentProfile?.photoBase64.orEmpty()
+        )
+        style.addImage(IMAGE_OPPONENT_PIN, pinBitmap)
+    }
+
+    // Publish own live GPS coordinates to active duel (throttled every >= 4s or >= 8m)
+    LaunchedEffect(userLocation, activeDuel?.status, activeDuel?.shareLocation, duelId) {
+        val loc = userLocation ?: return@LaunchedEffect
+        val duel = activeDuel ?: return@LaunchedEffect
+        if (duelId.isBlank() || duel.id != duelId || duel.status != "active" || !duel.shareLocation) {
+            return@LaunchedEffect
+        }
+        val now = System.currentTimeMillis()
+        val prev = lastSyncedLocation
+        val movedEnough = prev == null || calculateDistance(prev, loc) >= 8f
+        val elapsedEnough = now - lastLocationSyncMillis >= 4000L
+        if (prev == null || movedEnough || elapsedEnough) {
+            lastSyncedLocation = loc
+            lastLocationSyncMillis = now
+            socialViewModel.updateDuelLocation(duelId, loc.latitude, loc.longitude)
+        }
+    }
+
+    // Render opponent live location + coral pulse animation
+    LaunchedEffect(mapStyleReady, opponentLocation, pulseProgress, activeDuel?.shareLocation) {
+        val style = mapLibreMap?.style ?: return@LaunchedEffect
+        val oppSource = style.getSourceAs<GeoJsonSource>(SOURCE_OPPONENT) ?: return@LaunchedEffect
+        val oppLoc = opponentLocation
+        if (oppLoc != null && activeDuel?.shareLocation == true) {
+            oppSource.setGeoJson(
+                Feature.fromGeometry(Point.fromLngLat(oppLoc.longitude, oppLoc.latitude))
+            )
+            style.getLayerAs<CircleLayer>(LAYER_OPPONENT_PULSE)?.setProperties(
+                circleRadius(12f + pulseProgress * 22f),
+                circleOpacity((1f - pulseProgress) * 0.42f)
+            )
+        } else {
+            oppSource.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+            style.getLayerAs<CircleLayer>(LAYER_OPPONENT_PULSE)?.setProperties(circleOpacity(0f))
         }
     }
 
@@ -872,14 +1048,24 @@ fun ChallengeScreen(
 
                 // Simultaneous Live Duel Overlay Tracker Bar
                 val duel = activeDuel
-                if (duelId.isNotBlank() && duel != null && phase != ChallengePhase.PREVIEW) {
-                    val myUid = socialViewModel.currentUid.orEmpty()
-                    val isCreator = duel.creatorUid == myUid
-                    val myDuelSteps = maxOf(walkedSteps, if (isCreator) duel.creatorSteps else duel.opponentSteps)
-                    val oppSteps = if (isCreator) duel.opponentSteps else duel.creatorSteps
-                    val oppName = if (isCreator) duel.opponentName.ifBlank { "Rakip bekleniyor..." } else duel.creatorName
+                if (duelId.isNotBlank() && duel != null && duel.status != "pending" && phase != ChallengePhase.PREVIEW) {
+                    val myDuelSteps = maxOf(walkedSteps, if (isDuelCreator) duel.creatorSteps else duel.opponentSteps)
+                    val oppSteps = if (isDuelCreator) duel.opponentSteps else duel.creatorSteps
                     val myRatio = (myDuelSteps.toFloat() / duel.targetSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val oppRatio = (oppSteps.toFloat() / duel.targetSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val liveDistanceText = remember(userLocation, opponentLocation, duel.shareLocation) {
+                        when {
+                            !duel.shareLocation -> "Konum paylaşımı kapalı"
+                            userLocation != null && opponentLocation != null -> {
+                                val dist = calculateDistance(userLocation!!, opponentLocation)
+                                if (dist >= 1000f) "%.2f km uzakta • Canlı".format(dist / 1000f)
+                                else "%d m uzakta • Canlı".format(dist.roundToInt())
+                            }
+                            else -> "Konum bekleniyor..."
+                        }
+                    }
+                    val oppInitials = opponentProfile?.initials?.ifBlank { opponentName.take(1).uppercase() }
+                        ?: opponentName.take(1).uppercase()
 
                     Surface(
                         modifier = Modifier
@@ -889,7 +1075,7 @@ fun ChallengeScreen(
                             .displayCutoutPadding()
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
                         tonalElevation = 4.dp,
                         shadowElevation = 6.dp
                     ) {
@@ -907,21 +1093,26 @@ fun ChallengeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Bolt,
+                                        imageVector = if (duel.status == "completed") Icons.Default.EmojiEvents else Icons.Default.Bolt,
                                         contentDescription = null,
-                                        tint = CoralSecondary,
+                                        tint = if (duel.status == "completed") Color(0xFFF59E0B) else CoralSecondary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "CANLI DÜELLO",
+                                        text = if (duel.status == "completed") {
+                                            if (duel.winnerUid == myUid) "KAZANDIN!" else "$opponentName KAZANDI"
+                                        } else "CANLI DÜELLO",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = CoralSecondary
+                                        color = if (duel.status == "completed") EmeraldPrimary else CoralSecondary,
+                                        maxLines = 1
                                     )
                                 }
                                 Text(
-                                    text = "Hedef: %,d adım".format(duel.targetSteps),
+                                    text = liveDistanceText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (opponentLocation != null) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -930,11 +1121,17 @@ fun ChallengeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                UserAvatar(
+                                    photoBase64 = myPhotoBase64,
+                                    initials = myInitials,
+                                    size = 22.dp
+                                )
                                 Text(
                                     text = "Sen",
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = EmeraldPrimary,
-                                    modifier = Modifier.width(44.dp)
+                                    modifier = Modifier.width(42.dp),
+                                    maxLines = 1
                                 )
                                 LinearProgressIndicator(
                                     progress = { myRatio },
@@ -953,17 +1150,23 @@ fun ChallengeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                UserAvatar(
+                                    photoBase64 = opponentProfile?.photoBase64.orEmpty(),
+                                    initials = oppInitials,
+                                    size = 22.dp
+                                )
                                 Text(
-                                    text = oppName.substringBefore(" ").take(7),
+                                    text = opponentName.substringBefore(" ").take(7),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = IndigoTertiary,
-                                    modifier = Modifier.width(44.dp),
-                                    maxLines = 1
+                                    color = CoralSecondary,
+                                    modifier = Modifier.width(42.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 LinearProgressIndicator(
                                     progress = { oppRatio },
                                     modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
-                                    color = IndigoTertiary,
+                                    color = CoralSecondary,
                                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                                 )
                                 Text(
@@ -977,10 +1180,16 @@ fun ChallengeScreen(
 
                 // Floating Right Circular Action Buttons (only during active navigation)
                 if (phase != ChallengePhase.PREVIEW) {
+                    val hasDuelHud = duelId.isNotBlank() && activeDuel != null && activeDuel?.status != "pending"
+                    val unreadChatCount = (duelChatMessages.size - seenChatCount).coerceAtLeast(0)
+
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 16.dp, end = 14.dp),
+                            .padding(
+                                top = if (hasDuelHud) 128.dp else 16.dp,
+                                end = 14.dp
+                            ),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SmallFloatingActionButton(
@@ -994,6 +1203,68 @@ fun ChallengeScreen(
                                 imageVector = Icons.Default.LocationOn,
                                 contentDescription = if (is3dFollowMode) "Genel Bakış" else "3D Navigasyon"
                             )
+                        }
+
+                        if (hasDuelHud) {
+                            SmallFloatingActionButton(
+                                onClick = {
+                                    val me = userLocation
+                                    val opp = opponentLocation
+                                    val map = mapLibreMap
+                                    if (me != null && opp != null && map != null) {
+                                        is3dFollowMode = false
+                                        val bounds = LatLngBounds.Builder()
+                                            .include(me)
+                                            .include(opp)
+                                            .build()
+                                        map.animateCamera(
+                                            CameraUpdateFactory.newLatLngBounds(bounds, 120, 280, 120, 160),
+                                            700
+                                        )
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Arkadaşının konumu henüz alınmadı",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                shape = CircleShape,
+                                containerColor = Color.White,
+                                contentColor = CoralSecondary,
+                                modifier = Modifier.size(46.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Groups,
+                                    contentDescription = "İkimizi Göster"
+                                )
+                            }
+
+                            BadgedBox(
+                                badge = {
+                                    if (unreadChatCount > 0 && !showInDuelChatSheet) {
+                                        Badge(containerColor = CoralSecondary) {
+                                            Text(if (unreadChatCount > 9) "9+" else "$unreadChatCount")
+                                        }
+                                    }
+                                }
+                            ) {
+                                SmallFloatingActionButton(
+                                    onClick = {
+                                        seenChatCount = duelChatMessages.size
+                                        showInDuelChatSheet = true
+                                    },
+                                    shape = CircleShape,
+                                    containerColor = EmeraldPrimary,
+                                    contentColor = Color.White,
+                                    modifier = Modifier.size(46.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                                        contentDescription = "Özel Sohbet"
+                                    )
+                                }
+                            }
                         }
 
                         if (isRoundTrip && phase == ChallengePhase.ACTIVE_OUTBOUND) {
@@ -1387,6 +1658,168 @@ fun ChallengeScreen(
                 }
             }
         )
+    }
+
+    if (showInDuelChatSheet && duelDmRoomId.isNotBlank()) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val chatListState = rememberLazyListState()
+        var draftText by rememberSaveable { mutableStateOf("") }
+        val oppInitials = opponentProfile?.initials?.ifBlank { opponentName.take(1).uppercase() }
+            ?: opponentName.take(1).uppercase()
+
+        LaunchedEffect(duelChatMessages.size) {
+            if (duelChatMessages.isNotEmpty()) {
+                chatListState.animateScrollToItem(duelChatMessages.lastIndex)
+            }
+        }
+
+        ModalBottomSheet(
+            onDismissRequest = { showInDuelChatSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    UserAvatar(
+                        photoBase64 = opponentProfile?.photoBase64.orEmpty(),
+                        initials = oppInitials,
+                        size = 38.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = opponentName,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "Canlı düello özel sohbeti",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldPrimary
+                        )
+                    }
+                }
+
+                // 1-tap quick cheer chips while walking
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("Neredesin? 📍", "Hadi yetiş! 🏃", "Az kaldı! 🔥", "Harika gidiyorsun! 💪").forEach { cheer ->
+                        SuggestionChip(
+                            onClick = {
+                                socialViewModel.sendChatMessage(duelDmRoomId, cheer)
+                            },
+                            label = { Text(cheer, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+
+                LazyColumn(
+                    state = chatListState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 280.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (duelChatMessages.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Yürürken arkadaşına hızlı mesaj gönder!",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        }
+                    } else {
+                        items(duelChatMessages, key = { it.id }) { msg ->
+                            val isMe = msg.senderUid == myUid
+                            val timeText = remember(msg.createdAtMillis) {
+                                if (msg.createdAtMillis <= 0L) "" else {
+                                    SimpleDateFormat("HH:mm", Locale.forLanguageTag("tr")).format(Date(msg.createdAtMillis))
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start
+                            ) {
+                                Surface(
+                                    modifier = Modifier.widthIn(max = 260.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (isMe) EmeraldPrimary else MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                        Text(
+                                            text = msg.text,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (isMe) Color.White else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = timeText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isMe) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.align(Alignment.End)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = draftText,
+                        onValueChange = { draftText = it.take(500) },
+                        placeholder = { Text("Mesaj yaz...") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (draftText.isNotBlank()) {
+                                    socialViewModel.sendChatMessage(duelDmRoomId, draftText)
+                                    draftText = ""
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Gönder",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
