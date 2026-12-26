@@ -363,21 +363,27 @@ fun AppNavigation() {
                     }
 
                     composable(
-                        route = "finish/{steps}/{calories}/{duration}",
+                        route = "finish/{steps}/{calories}/{duration}?duelId={duelId}",
                         arguments = listOf(
                             navArgument("steps") { type = NavType.IntType },
                             navArgument("calories") { type = NavType.IntType },
-                            navArgument("duration") { type = NavType.StringType }
+                            navArgument("duration") { type = NavType.StringType },
+                            navArgument("duelId") {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            }
                         )
                     ) { entry ->
                         val steps = entry.arguments?.getInt("steps") ?: 0
                         val calories = entry.arguments?.getInt("calories") ?: 0
                         val duration = entry.arguments?.getString("duration") ?: "00:00"
+                        val duelId = entry.arguments?.getString("duelId") ?: ""
                         FinishScreen(
                             navController = navController,
                             steps = steps,
                             calories = calories,
                             duration = duration,
+                            duelId = duelId,
                             socialViewModel = socialViewModel
                         )
                     }

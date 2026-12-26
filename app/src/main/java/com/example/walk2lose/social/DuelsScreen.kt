@@ -312,6 +312,11 @@ fun DuelsScreen(
                                         onEnterRace = {
                                             navController.navigate("challenge/${duel.targetSteps}/${duel.isRoundTrip}?duelId=${duel.id}")
                                         },
+                                        onCancel = {
+                                            socialViewModel.cancelDuel(duel.id) {
+                                                Toast.makeText(context, "Düello iptal edildi.", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
                                         onChat = { openPrivateChat(peerUid, peerName) }
                                     )
                                 }
@@ -329,6 +334,11 @@ fun DuelsScreen(
                             peerProfile = walkersByUid[peerUid],
                             onEnterRace = {
                                 navController.navigate("challenge/${duel.targetSteps}/${duel.isRoundTrip}?duelId=${duel.id}")
+                            },
+                            onCancel = {
+                                socialViewModel.cancelDuel(duel.id) {
+                                    Toast.makeText(context, "Düello iptal edildi.", Toast.LENGTH_SHORT).show()
+                                }
                             },
                             onChat = { openPrivateChat(peerUid, peerName) }
                         )
@@ -410,58 +420,166 @@ fun DuelsScreen(
                     )
                 }
                 items(completedDuels, key = { it.id }) { duel ->
+                    val isCreator = duel.creatorUid == myUid
+                    val isWinner = duel.winnerUid == myUid
                     val winnerName = if (duel.winnerUid == duel.creatorUid) duel.creatorName else duel.opponentName
-                    val peerUid = if (duel.creatorUid == myUid) duel.opponentUid else duel.creatorUid
-                    val peerName = if (duel.creatorUid == myUid) duel.opponentName else duel.creatorName
+                    val peerUid = if (isCreator) duel.opponentUid else duel.creatorUid
+                    val peerName = if (isCreator) duel.opponentName.ifBlank { "Rakip" } else duel.creatorName.ifBlank { "Rakip" }
+                    val mySteps = if (isCreator) duel.creatorSteps else duel.opponentSteps
+                    val oppSteps = if (isCreator) duel.opponentSteps else duel.creatorSteps
+                    val myCal = if (isCreator) duel.creatorCalories else duel.opponentCalories
+                    val myDurSec = if (isCreator) duel.creatorDurationSec else duel.opponentDurationSec
+                    val myDurText = String.format("%02d:%02d", myDurSec / 60, myDurSec % 60)
+                    val maxSteps = maxOf(duel.targetSteps, mySteps, oppSteps, 1)
                     val peerProfile = walkersByUid[peerUid] ?: PublicProfile(
                         uid = peerUid,
                         displayName = peerName,
                         initials = peerName.take(1).uppercase()
                     )
+
                     Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable {
+                                navController.navigate("finish/$mySteps/$myCal/$myDurText?duelId=${duel.id}")
+                            },
+                        shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                        border = BorderStroke(
+                            1.dp,
+                            if (isWinner) Color(0xFFF59E0B).copy(alpha = 0.5f)
+                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        ),
+                        tonalElevation = 2.dp
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.EmojiEvents,
-                                contentDescription = null,
-                                tint = Color(0xFFF59E0B),
-                                modifier = Modifier.size(30.dp)
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${duel.creatorName} vs ${duel.opponentName.ifBlank { "Rakip" }}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = if (isWinner) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(28.dp)
                                 )
-                                Text(
-                                    text = "Kazanan: ${winnerName.ifBlank { "-" }} • %,d / %,d adım".format(
-                                        duel.creatorSteps,
-                                        duel.opponentSteps
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = EmeraldPrimary
-                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Sen vs $peerName",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (isWinner) "Tebrikler, Kazandın! 🏆"
+                                        else "Kazanan: ${winnerName.ifBlank { peerName }}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (isWinner) EmeraldPrimary else CoralSecondary
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isWinner) EmeraldPrimary.copy(alpha = 0.14f) else CoralSecondary.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = if (isWinner) "GALİBİYET" else "TAMAMLANDI",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = if (isWinner) EmeraldPrimary else CoralSecondary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
-                            if (peerUid.isNotBlank() && peerUid != myUid) {
+
+                            // Compact head-to-head comparison bars
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Sen",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = EmeraldPrimary,
+                                        modifier = Modifier.width(44.dp),
+                                        maxLines = 1
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { (mySteps.toFloat() / maxSteps).coerceIn(0f, 1f) },
+                                        modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
+                                        color = EmeraldPrimary,
+                                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        drawStopIndicator = {}
+                                    )
+                                    Text(
+                                        text = "%,d".format(mySteps),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.width(44.dp),
+                                        maxLines = 1
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = peerName.substringBefore(" ").take(7),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = CoralSecondary,
+                                        modifier = Modifier.width(44.dp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    LinearProgressIndicator(
+                                        progress = { (oppSteps.toFloat() / maxSteps).coerceIn(0f, 1f) },
+                                        modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
+                                        color = CoralSecondary,
+                                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                        drawStopIndicator = {}
+                                    )
+                                    Text(
+                                        text = "%,d".format(oppSteps),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.width(44.dp),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 OutlinedButton(
                                     onClick = {
-                                        preselectedFriend = peerProfile
-                                        showOfferSheet = true
+                                        navController.navigate("finish/$mySteps/$myCal/$myDurText?duelId=${duel.id}")
                                     },
+                                    modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
-                                    Text("Rövanş", style = MaterialTheme.typography.labelMedium)
+                                    Text("Karşılaştır", style = MaterialTheme.typography.labelMedium)
+                                }
+                                if (peerUid.isNotBlank() && peerUid != myUid) {
+                                    Button(
+                                        onClick = {
+                                            preselectedFriend = peerProfile
+                                            showOfferSheet = true
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                                    ) {
+                                        Text("Rövanş", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                                    }
                                 }
                             }
                         }
@@ -722,6 +840,7 @@ private fun ActiveDuelCard(
     myUid: String,
     peerProfile: PublicProfile?,
     onEnterRace: () -> Unit,
+    onCancel: () -> Unit,
     onChat: () -> Unit
 ) {
     val isCreator = duel.creatorUid == myUid
@@ -800,7 +919,9 @@ private fun ActiveDuelCard(
                 LinearProgressIndicator(
                     progress = { myProgress },
                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                    color = EmeraldPrimary
+                    color = EmeraldPrimary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    drawStopIndicator = {}
                 )
             }
 
@@ -812,17 +933,31 @@ private fun ActiveDuelCard(
                 LinearProgressIndicator(
                     progress = { oppProgress },
                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                    color = IndigoTertiary
+                    color = IndigoTertiary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    drawStopIndicator = {}
                 )
             }
 
-            Button(
-                onClick = onEnterRace,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Haritaya Gir", color = Color.White, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier.weight(0.9f),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("İptal Et", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold))
+                }
+                Button(
+                    onClick = onEnterRace,
+                    modifier = Modifier.weight(1.4f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                ) {
+                    Text("Haritaya Gir", color = Color.White, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                }
             }
         }
     }

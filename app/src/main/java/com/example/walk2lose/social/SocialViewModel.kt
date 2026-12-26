@@ -60,6 +60,8 @@ class SocialViewModel : ViewModel() {
     private var messagesListener: ListenerRegistration? = null
     private var duelChatListener: ListenerRegistration? = null
     private var activeDuelListener: ListenerRegistration? = null
+    private var activeDuelListenerId: String? = null
+    private var activeDuelListenerRefCount: Int = 0
     private var myProfileListener: ListenerRegistration? = null
 
     private var createdDuelsMap: Map<String, DuelChallenge> = emptyMap()
@@ -233,7 +235,13 @@ class SocialViewModel : ViewModel() {
 
     fun startActiveDuelListener(duelId: String) {
         if (duelId.isBlank() || auth.currentUser == null) return
+        if (activeDuelListener != null && activeDuelListenerId == duelId) {
+            activeDuelListenerRefCount++
+            return
+        }
         activeDuelListener?.remove()
+        activeDuelListenerId = duelId
+        activeDuelListenerRefCount = 1
         activeDuelListener = firestore.collection("duel_challenges")
             .document(duelId)
             .addSnapshotListener { doc, error ->
@@ -246,6 +254,12 @@ class SocialViewModel : ViewModel() {
     }
 
     fun stopActiveDuelListener() {
+        if (activeDuelListenerRefCount > 1) {
+            activeDuelListenerRefCount--
+            return
+        }
+        activeDuelListenerRefCount = 0
+        activeDuelListenerId = null
         activeDuelListener?.remove()
         activeDuelListener = null
         _activeDuel.value = null
@@ -268,6 +282,8 @@ class SocialViewModel : ViewModel() {
         duelChatListener = null
         activeDuelListener?.remove()
         activeDuelListener = null
+        activeDuelListenerId = null
+        activeDuelListenerRefCount = 0
         myProfileListener?.remove()
         myProfileListener = null
 
@@ -534,6 +550,8 @@ class SocialViewModel : ViewModel() {
         onError: (String) -> Unit = {}
     ) {
         val uid = auth.currentUser?.uid ?: return
+        val acceptedDuel = _duels.value.find { it.id == duelId }
+        val peerUid = acceptedDuel?.let { if (it.creatorUid == uid) it.opponentUid else it.creatorUid }.orEmpty()
         resolveMyIdentity { displayName, _, _ ->
             val updates = hashMapOf<String, Any>(
                 "opponentUid" to uid,
@@ -543,7 +561,20 @@ class SocialViewModel : ViewModel() {
             )
             firestore.collection("duel_challenges").document(duelId)
                 .update(updates)
-                .addOnSuccessListener { onAccepted() }
+                .addOnSuccessListener {
+                    // Auto-cancel any older stale active duels with the same friend so duplicates never pile up
+                    if (peerUid.isNotBlank()) {
+                        _duels.value
+                            .filter { old ->
+                                old.id != duelId &&
+                                    old.status == "active" &&
+                                    ((old.creatorUid == uid && old.opponentUid == peerUid) ||
+                                        (old.creatorUid == peerUid && old.opponentUid == uid))
+                            }
+                            .forEach { old -> cancelDuel(old.id) }
+                    }
+                    onAccepted()
+                }
                 .addOnFailureListener { e ->
                     Log.e("SocialVM", "Error accepting duel", e)
                     onError("Teklif kabul edilemedi.")
@@ -573,8 +604,10 @@ class SocialViewModel : ViewModel() {
 
     fun updateDuelLocation(duelId: String, latitude: Double, longitude: Double) {
         val uid = auth.currentUser?.uid ?: return
-        val duel = _activeDuel.value ?: return
-        if (duel.id != duelId || duel.status != "active" || !duel.shareLocation) return
+        val duel = _activeDuel.value?.takeIf { it.id == duelId }
+            ?: _duels.value.find { it.id == duelId }
+            ?: return
+        if (duel.status != "active" || !duel.shareLocation) return
         if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return
 
         val now = System.currentTimeMillis()
@@ -599,22 +632,36 @@ class SocialViewModel : ViewModel() {
             }
     }
 
-    fun updateDuelProgress(duelId: String, currentSteps: Int, targetSteps: Int) {
+    fun updateDuelProgress(
+        duelId: String,
+        currentSteps: Int,
+        targetSteps: Int,
+        durationSec: Int = 0,
+        calories: Int = 0
+    ) {
         val uid = auth.currentUser?.uid ?: return
-        val duel = _activeDuel.value ?: return
-        if (duel.id != duelId || duel.status != "active") return
+        val duel = _activeDuel.value?.takeIf { it.id == duelId }
+            ?: _duels.value.find { it.id == duelId }
+            ?: return
+        if (duel.status != "active") return
         val safeSteps = currentSteps.coerceIn(0, 500000)
 
         val updates = hashMapOf<String, Any>()
         when (uid) {
-            duel.creatorUid -> updates["creatorSteps"] = safeSteps
-            duel.opponentUid -> updates["opponentSteps"] = safeSteps
+            duel.creatorUid -> updates["creatorSteps"] = maxOf(safeSteps, duel.creatorSteps)
+            duel.opponentUid -> updates["opponentSteps"] = maxOf(safeSteps, duel.opponentSteps)
             else -> return
         }
 
-        if (safeSteps >= targetSteps && duel.winnerUid.isEmpty()) {
-            updates["winnerUid"] = uid
-            updates["status"] = "completed"
+        if (safeSteps >= targetSteps) {
+            completeDuelForPlayer(
+                duelId = duelId,
+                finalSteps = safeSteps,
+                durationSec = durationSec,
+                calories = calories,
+                targetSteps = targetSteps
+            )
+            return
         }
 
         firestore.collection("duel_challenges").document(duelId)
@@ -622,6 +669,63 @@ class SocialViewModel : ViewModel() {
             .addOnFailureListener { e ->
                 Log.e("SocialVM", "Error updating duel progress", e)
             }
+    }
+
+    /**
+     * Atomically records a player's final duel steps and marks the duel completed + sets
+     * winnerUid if not already claimed by the opponent (strictly respecting firestore.rules).
+     */
+    fun completeDuelForPlayer(
+        duelId: String,
+        finalSteps: Int,
+        durationSec: Int,
+        calories: Int,
+        targetSteps: Int,
+        markWinnerIfUnset: Boolean = true,
+        onDone: () -> Unit = {}
+    ) {
+        val uid = auth.currentUser?.uid ?: run {
+            onDone()
+            return
+        }
+        if (duelId.isBlank()) {
+            onDone()
+            return
+        }
+        val docRef = firestore.collection("duel_challenges").document(duelId)
+        val safeSteps = finalSteps.coerceIn(0, 500000)
+
+        firestore.runTransaction { tx ->
+            val snap = tx.get(docRef)
+            if (!snap.exists()) return@runTransaction
+            val currentStatus = snap.getString("status").orEmpty()
+            if (currentStatus != "active") return@runTransaction
+
+            val creatorUid = snap.getString("creatorUid").orEmpty()
+            val opponentUid = snap.getString("opponentUid").orEmpty()
+            val existingWinner = snap.getString("winnerUid").orEmpty()
+            val existingCreatorSteps = (snap.getLong("creatorSteps") ?: 0L).toInt()
+            val existingOpponentSteps = (snap.getLong("opponentSteps") ?: 0L).toInt()
+
+            val updates = hashMapOf<String, Any>()
+            when (uid) {
+                creatorUid -> updates["creatorSteps"] = maxOf(safeSteps, existingCreatorSteps)
+                opponentUid -> updates["opponentSteps"] = maxOf(safeSteps, existingOpponentSteps)
+                else -> return@runTransaction
+            }
+
+            if (existingWinner.isBlank() && (markWinnerIfUnset || safeSteps >= targetSteps)) {
+                updates["winnerUid"] = uid
+                updates["status"] = "completed"
+            }
+
+            tx.update(docRef, updates)
+        }.addOnCompleteListener {
+            if (!it.isSuccessful) {
+                Log.e("SocialVM", "Error completing duel for player", it.exception)
+            }
+            onDone()
+        }
     }
 
     fun sendChatMessage(

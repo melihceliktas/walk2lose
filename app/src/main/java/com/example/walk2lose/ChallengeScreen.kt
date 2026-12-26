@@ -803,12 +803,41 @@ fun ChallengeScreen(
     val estimatedMinutes = (totalDurationSec / 60).coerceAtLeast(1)
     val estimatedCalories = ((3.5 * 3.5 * userWeightKg / 200.0) * estimatedMinutes).roundToInt()
     val walkedSteps = (totalDistanceWalked / strideMeters).roundToInt()
+    val liveCalories = ((3.5 * 3.5 * userWeightKg / 200.0) * (elapsed / 60.0).coerceAtLeast(1.0)).roundToInt()
 
-    // Sync live duel progress to Firestore every >= 15 steps
-    LaunchedEffect(walkedSteps, duelId, phase) {
-        if (duelId.isNotBlank() && phase != ChallengePhase.PREVIEW && walkedSteps - lastSyncedDuelSteps >= 15) {
+    // Resume walked distance from Firestore if re-entering an already-started active duel
+    var hasResumedDuelSteps by remember(duelId) { mutableStateOf(false) }
+    LaunchedEffect(activeDuel?.id, activeDuel?.status, duelId) {
+        val duel = activeDuel ?: return@LaunchedEffect
+        if (!hasResumedDuelSteps && duelId.isNotBlank() && duel.id == duelId && duel.status == "active") {
+            hasResumedDuelSteps = true
+            val savedSteps = if (duel.creatorUid == myUid) duel.creatorSteps else duel.opponentSteps
+            if (savedSteps > 0 && totalDistanceWalked == 0.0) {
+                totalDistanceWalked = savedSteps * strideMeters
+                lastSyncedDuelSteps = savedSteps
+            }
+        }
+    }
+
+    // Sync live duel progress to Firestore reliably every >= 5 steps once activeDuel is ready
+    LaunchedEffect(walkedSteps, duelId, phase, activeDuel?.id, activeDuel?.status) {
+        val duel = activeDuel
+        if (duelId.isNotBlank() &&
+            duel != null &&
+            duel.id == duelId &&
+            duel.status == "active" &&
+            phase != ChallengePhase.PREVIEW &&
+            walkedSteps > 0 &&
+            (walkedSteps - lastSyncedDuelSteps >= 5 || lastSyncedDuelSteps == 0)
+        ) {
             lastSyncedDuelSteps = walkedSteps
-            socialViewModel.updateDuelProgress(duelId, walkedSteps, selectedSteps)
+            socialViewModel.updateDuelProgress(
+                duelId = duelId,
+                currentSteps = walkedSteps,
+                targetSteps = selectedSteps,
+                durationSec = elapsed,
+                calories = liveCalories
+            )
         }
     }
 
@@ -821,6 +850,49 @@ fun ChallengeScreen(
     val seconds = elapsed % 60
     val formattedDuration = String.format("%02d:%02d", minutes, seconds)
 
+    fun finishAndNavigate(finalSteps: Int, markWinnerIfUnset: Boolean) {
+        if (hasCompleted) return
+        hasCompleted = true
+        val caloriesBurned = ((3.5 * 3.5 * userWeightKg / 200.0) * (elapsed / 60.0).coerceAtLeast(1.0)).roundToInt()
+        if (duelId.isNotBlank()) {
+            socialViewModel.completeDuelForPlayer(
+                duelId = duelId,
+                finalSteps = finalSteps,
+                durationSec = elapsed.coerceAtLeast(1),
+                calories = caloriesBurned,
+                targetSteps = selectedSteps,
+                markWinnerIfUnset = markWinnerIfUnset
+            )
+        }
+        if (finalSteps > 0) {
+            udviewModel.updateCaloriesBurned(caloriesBurned)
+            udviewModel.saveDailyStats(finalSteps, caloriesBurned)
+        }
+        viewModel.stopTimer()
+        val finishRoute = if (duelId.isNotBlank()) {
+            "finish/$finalSteps/$caloriesBurned/$formattedDuration?duelId=$duelId"
+        } else {
+            "finish/$finalSteps/$caloriesBurned/$formattedDuration"
+        }
+        navController.navigate(finishRoute) {
+            popUpTo("challenge/{steps}/{isRoundTrip}?duelId={duelId}") { inclusive = true }
+        }
+    }
+
+    // If opponent finishes the duel first, record our live stats and open Duel Result & Comparison
+    LaunchedEffect(duelId, activeDuel?.status, activeDuel?.winnerUid, phase) {
+        val duel = activeDuel ?: return@LaunchedEffect
+        if (duelId.isNotBlank() &&
+            duel.id == duelId &&
+            duel.status == "completed" &&
+            !hasCompleted &&
+            phase != ChallengePhase.PREVIEW
+        ) {
+            val myRecordedSteps = maxOf(walkedSteps, if (duel.creatorUid == myUid) duel.creatorSteps else duel.opponentSteps)
+            finishAndNavigate(finalSteps = myRecordedSteps, markWinnerIfUnset = false)
+        }
+    }
+
     // Auto-switch to Return-to-Start (round-trip) or complete immediately (one-way) when arriving at target
     LaunchedEffect(userLocation, routePlan, phase) {
         if (phase != ChallengePhase.ACTIVE_OUTBOUND) return@LaunchedEffect
@@ -830,15 +902,8 @@ fun ChallengeScreen(
             if (plan.isRoundTrip) {
                 viewModel.startReturnToStart()
             } else if (!hasCompleted) {
-                hasCompleted = true
-                val caloriesBurned = ((3.5 * 3.5 * userWeightKg / 200.0) * (elapsed / 60.0).coerceAtLeast(1.0)).roundToInt()
                 val finalSteps = maxOf(selectedSteps, walkedSteps)
-                udviewModel.updateCaloriesBurned(caloriesBurned)
-                udviewModel.saveDailyStats(finalSteps, caloriesBurned)
-                viewModel.stopTimer()
-                navController.navigate("finish/$finalSteps/$caloriesBurned/$formattedDuration") {
-                    popUpTo("challenge/$selectedSteps/$isRoundTrip") { inclusive = true }
-                }
+                finishAndNavigate(finalSteps = finalSteps, markWinnerIfUnset = true)
             }
         }
     }
@@ -854,17 +919,8 @@ fun ChallengeScreen(
             calculateDistance(current, plan.startPoint) <= 25f
 
         if (rawProgress >= 1.0 || returnedToStart) {
-            hasCompleted = true
-            val caloriesBurned = ((3.5 * 3.5 * userWeightKg / 200.0) * (elapsed / 60.0).coerceAtLeast(1.0)).roundToInt()
             val finalSteps = maxOf(selectedSteps, walkedSteps)
-
-            udviewModel.updateCaloriesBurned(caloriesBurned)
-            udviewModel.saveDailyStats(finalSteps, caloriesBurned)
-            viewModel.stopTimer()
-
-            navController.navigate("finish/$finalSteps/$caloriesBurned/$formattedDuration") {
-                popUpTo("challenge/$selectedSteps/$isRoundTrip") { inclusive = true }
-            }
+            finishAndNavigate(finalSteps = finalSteps, markWinnerIfUnset = true)
         }
     }
 
@@ -1051,8 +1107,10 @@ fun ChallengeScreen(
                 if (duelId.isNotBlank() && duel != null && duel.status != "pending" && phase != ChallengePhase.PREVIEW) {
                     val myDuelSteps = maxOf(walkedSteps, if (isDuelCreator) duel.creatorSteps else duel.opponentSteps)
                     val oppSteps = if (isDuelCreator) duel.opponentSteps else duel.creatorSteps
-                    val myRatio = (myDuelSteps.toFloat() / duel.targetSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val oppRatio = (oppSteps.toFloat() / duel.targetSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val targetMyRatio = (myDuelSteps.toFloat() / duel.targetSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val targetOppRatio = (oppSteps.toFloat() / duel.targetSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val animatedMyRatio by animateFloatAsState(targetValue = targetMyRatio, label = "myDuelBar")
+                    val animatedOppRatio by animateFloatAsState(targetValue = targetOppRatio, label = "oppDuelBar")
                     val liveDistanceText = remember(userLocation, opponentLocation, duel.shareLocation) {
                         when {
                             !duel.shareLocation -> "Konum paylaşımı kapalı"
@@ -1134,10 +1192,11 @@ fun ChallengeScreen(
                                     maxLines = 1
                                 )
                                 LinearProgressIndicator(
-                                    progress = { myRatio },
+                                    progress = { animatedMyRatio },
                                     modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
                                     color = EmeraldPrimary,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    drawStopIndicator = {}
                                 )
                                 Text(
                                     text = "%,d".format(myDuelSteps),
@@ -1164,10 +1223,11 @@ fun ChallengeScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 LinearProgressIndicator(
-                                    progress = { oppRatio },
+                                    progress = { animatedOppRatio },
                                     modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
                                     color = CoralSecondary,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    drawStopIndicator = {}
                                 )
                                 Text(
                                     text = "%,d".format(oppSteps),

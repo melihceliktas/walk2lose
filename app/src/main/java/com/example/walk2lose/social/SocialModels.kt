@@ -48,6 +48,12 @@ data class DuelChallenge(
     val status: String = "pending", // "pending" | "open" | "active" | "declined" | "completed" | "cancelled"
     val creatorSteps: Int = 0,
     val opponentSteps: Int = 0,
+    val creatorDurationSec: Int = 0,
+    val opponentDurationSec: Int = 0,
+    val creatorCalories: Int = 0,
+    val opponentCalories: Int = 0,
+    val creatorFinished: Boolean = false,
+    val opponentFinished: Boolean = false,
     val creatorLat: Double = 0.0,
     val creatorLng: Double = 0.0,
     val creatorLocationUpdatedAt: Long = 0L,
@@ -57,7 +63,8 @@ data class DuelChallenge(
     val shareLocation: Boolean = true,
     val winnerUid: String = "",
     val createdAtMillis: Long = 0L,
-    val startedAtMillis: Long = 0L
+    val startedAtMillis: Long = 0L,
+    val completedAtMillis: Long = 0L
 )
 
 data class ChatMessage(
