@@ -103,7 +103,9 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
@@ -111,6 +113,11 @@ import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionBase
+import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionColor
+import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionHeight
+import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionOpacity
+import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionVerticalGradient
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
@@ -227,6 +234,42 @@ fun ChallengeScreen(
                     style.layers.forEach { layer ->
                         if (layer.id.lowercase().contains("poi")) {
                             layer.setProperties(visibility(Property.NONE))
+                        }
+                    }
+
+                    // Ensure 3D buildings exist in Dark Mode (OpenFreeMap's dark style omits building-3d)
+                    if (style.getLayer("building-3d") == null && style.getSource("openmaptiles") != null) {
+                        val building3dLayer = FillExtrusionLayer("building-3d", "openmaptiles").apply {
+                            sourceLayer = "building"
+                            minZoom = 13.5f
+                            setProperties(
+                                fillExtrusionColor("#2B384E"),
+                                fillExtrusionOpacity(0.9f),
+                                fillExtrusionVerticalGradient(true),
+                                fillExtrusionHeight(
+                                    Expression.coalesce(
+                                        Expression.get("render_height"),
+                                        Expression.literal(12.0)
+                                    )
+                                ),
+                                fillExtrusionBase(
+                                    Expression.coalesce(
+                                        Expression.get("render_min_height"),
+                                        Expression.literal(0.0)
+                                    )
+                                )
+                            )
+                        }
+                        // Insert above roads and below street/place labels so roofs aren't covered by roads
+                        val labelLayerId = style.layers.firstOrNull { layer ->
+                            layer.id == "highway_name_other" ||
+                                layer.id.startsWith("highway_name") ||
+                                layer.id.startsWith("place_")
+                        }?.id
+                        if (labelLayerId != null) {
+                            style.addLayerBelow(building3dLayer, labelLayerId)
+                        } else {
+                            style.addLayer(building3dLayer)
                         }
                     }
 
