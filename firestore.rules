@@ -6,7 +6,7 @@ rules_version = '2';
 //
 // Collection: users (PRIVATE - owner only, contains email PII)
 // Document ID: {userId} (must match Firebase Auth UID)
-// Fields: uid?, firstName, lastName, email, age, height, weight, caloriesBurned?, createdAt?
+// Fields: uid?, firstName, lastName, email, age, height, weight, caloriesBurned?, photoBase64?, createdAt?
 //
 // Subcollection: users/{userId}/dailyStats (PRIVATE - owner only)
 // Document ID: {statId} (epoch milliseconds string)
@@ -14,11 +14,11 @@ rules_version = '2';
 //
 // Collection: public_profiles (NO PII - readable by signed-in walkers)
 // Document ID: {userId} (must match Firebase Auth UID)
-// Fields: uid, displayName, initials, totalSteps, totalCalories
+// Fields: uid, displayName, initials, totalSteps, totalCalories, photoBase64?
 //
 // Collection: social_posts (community workout feed)
 // Document ID: {postId}
-// Fields: id, authorUid, authorName, authorInitials, steps, calories, duration,
+// Fields: id, authorUid, authorName, authorInitials, authorPhotoBase64?, steps, calories, duration,
 //         distanceKm, routeMode, caption, likedBy (list<string>), createdAtMillis
 //
 // Collection: duel_challenges (simultaneous head-to-head step duels)
@@ -76,7 +76,7 @@ service cloud.firestore {
     function isValidUser(data) {
       return hasOnlyAllowedFields([
           'uid', 'firstName', 'lastName', 'email',
-          'age', 'height', 'weight', 'caloriesBurned', 'createdAt'
+          'age', 'height', 'weight', 'caloriesBurned', 'photoBase64', 'createdAt'
         ]) &&
         hasRequiredFields(['firstName', 'lastName', 'email', 'age', 'height', 'weight']) &&
         data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 100 &&
@@ -87,6 +87,8 @@ service cloud.firestore {
         data.weight is number && data.weight >= 0 && data.weight <= 500 &&
         (!('caloriesBurned' in data) ||
           (data.caloriesBurned is number && data.caloriesBurned >= 0 && data.caloriesBurned <= 100000)) &&
+        (!('photoBase64' in data) ||
+          (data.photoBase64 is string && data.photoBase64.size() <= 45000)) &&
         (!('createdAt' in data) || data.createdAt is timestamp);
     }
 
@@ -99,18 +101,20 @@ service cloud.firestore {
     }
 
     function isValidPublicProfile(data, userId) {
-      return hasOnlyAllowedFields(['uid', 'displayName', 'initials', 'totalSteps', 'totalCalories']) &&
+      return hasOnlyAllowedFields(['uid', 'displayName', 'initials', 'totalSteps', 'totalCalories', 'photoBase64']) &&
         hasRequiredFields(['uid', 'displayName', 'initials', 'totalSteps', 'totalCalories']) &&
         data.uid is string && data.uid == userId &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4 &&
         data.totalSteps is number && data.totalSteps >= 0 && data.totalSteps <= 50000000 &&
-        data.totalCalories is number && data.totalCalories >= 0 && data.totalCalories <= 10000000;
+        data.totalCalories is number && data.totalCalories >= 0 && data.totalCalories <= 10000000 &&
+        (!('photoBase64' in data) ||
+          (data.photoBase64 is string && data.photoBase64.size() <= 45000));
     }
 
     function isValidSocialPost(data) {
       return hasOnlyAllowedFields([
-          'id', 'authorUid', 'authorName', 'authorInitials',
+          'id', 'authorUid', 'authorName', 'authorInitials', 'authorPhotoBase64',
           'steps', 'calories', 'duration', 'distanceKm',
           'routeMode', 'caption', 'likedBy', 'createdAtMillis'
         ]) &&
@@ -123,6 +127,8 @@ service cloud.firestore {
         data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
         data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
         data.authorInitials is string && data.authorInitials.size() >= 1 && data.authorInitials.size() <= 4 &&
+        (!('authorPhotoBase64' in data) ||
+          (data.authorPhotoBase64 is string && data.authorPhotoBase64.size() <= 45000)) &&
         data.steps is number && data.steps >= 0 && data.steps <= 500000 &&
         data.calories is number && data.calories >= 0 && data.calories <= 100000 &&
         data.duration is string && data.duration.size() <= 20 &&
@@ -220,6 +226,7 @@ service cloud.firestore {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated() &&
         request.resource.data.authorUid == request.auth.uid &&
+        request.resource.data.steps >= 1 &&
         isValidSocialPost(request.resource.data);
       allow update: if isAuthenticated() &&
         isValidSocialPost(request.resource.data) &&

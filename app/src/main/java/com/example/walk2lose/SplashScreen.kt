@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -31,11 +32,13 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.walk2lose.data.AppPreferences
 import com.example.walk2lose.ui.components.Walk2LoseAnimatedLogo
+import com.example.walk2lose.ui.components.rememberAdaptiveWindowInfo
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.delay
 
 @Composable
 fun SplashScreen(navController: NavController) {
+    val windowInfo = rememberAdaptiveWindowInfo()
     var showText by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -63,16 +66,20 @@ fun SplashScreen(navController: NavController) {
                         Color(0xFF0B1120)
                     )
                 )
-            ),
+            )
+            .displayCutoutPadding(),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Walk2LoseAnimatedLogo(size = 116.dp, animate = true)
+            Walk2LoseAnimatedLogo(
+                size = if (windowInfo.isCompactHeight) 84.dp else 116.dp,
+                animate = true
+            )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(if (windowInfo.isCompactHeight) 14.dp else 24.dp))
 
             AnimatedVisibility(
                 visible = showText,

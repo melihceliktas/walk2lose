@@ -24,8 +24,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,8 +37,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -68,6 +74,7 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +92,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.walk2lose.social.SocialViewModel
+import com.example.walk2lose.ui.components.ResponsiveContentContainer
+import com.example.walk2lose.ui.components.rememberAdaptiveWindowInfo
 import com.example.walk2lose.ui.theme.CoralSecondary
 import com.example.walk2lose.ui.theme.EmeraldBright
 import com.example.walk2lose.ui.theme.EmeraldPrimary
@@ -157,6 +166,7 @@ private val NavBannerDark = Color(0xFF1C1C1E)
 private val NavBlue = Color(0xFF007AFF)
 
 @RequiresApi(Build.VERSION_CODES.O)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChallengeScreen(
     selectedSteps: Int,
@@ -168,6 +178,7 @@ fun ChallengeScreen(
     navController: NavController
 ) {
     val context = LocalContext.current
+    val windowInfo = rememberAdaptiveWindowInfo()
     val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val isDark = LocalIsDarkTheme.current
@@ -192,8 +203,8 @@ fun ChallengeScreen(
     var userLocation by remember { mutableStateOf<LatLng?>(null) }
     var lastLocation by remember { mutableStateOf<LatLng?>(null) }
     var totalDistanceWalked by remember { mutableDoubleStateOf(0.0) }
-    var is3dFollowMode by remember { mutableStateOf(true) }
-    var controlsExpanded by remember { mutableStateOf(false) }
+    var is3dFollowMode by rememberSaveable { mutableStateOf(true) }
+    var controlsExpanded by rememberSaveable { mutableStateOf(false) }
     var showFinishDialog by remember { mutableStateOf(false) }
     var hasCompleted by remember { mutableStateOf(false) }
 
@@ -689,12 +700,21 @@ fun ChallengeScreen(
                 color = NavBannerDark,
                 shadowElevation = 8.dp
             ) {
-                Column(
+                ResponsiveContentContainer(
+                    maxWidth = 760.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                        .displayCutoutPadding()
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = windowInfo.horizontalPadding,
+                                vertical = if (windowInfo.isCompactHeight) 6.dp else 14.dp
+                            )
+                    ) {
                     if (phase == ChallengePhase.PREVIEW) {
                         // Preview Mode Header
                         Row(
@@ -743,7 +763,7 @@ fun ChallengeScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(if (windowInfo.isCompactHeight) 38.dp else 48.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(
                                         if (isReturning) EmeraldPrimary.copy(alpha = 0.25f)
@@ -755,7 +775,7 @@ fun ChallengeScreen(
                                     imageVector = if (isReturning) Icons.Default.Home else Icons.AutoMirrored.Filled.ArrowForward,
                                     contentDescription = null,
                                     tint = if (isReturning) EmeraldBright else Color.White,
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(if (windowInfo.isCompactHeight) 22.dp else 28.dp)
                                 )
                             }
 
@@ -822,16 +842,19 @@ fun ChallengeScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        if (!windowInfo.isCompactHeight) {
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .width(36.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.28f))
-                        )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .width(36.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.28f))
+                            )
+                        }
+                    }
                     }
                 }
             }
@@ -861,7 +884,9 @@ fun ChallengeScreen(
                     Surface(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
+                            .widthIn(max = 520.dp)
                             .fillMaxWidth()
+                            .displayCutoutPadding()
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
@@ -998,47 +1023,59 @@ fun ChallengeScreen(
                 ) {
                     val plan = routePlan
                     if (plan != null) {
-                        Surface(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 6.dp,
-                            shadowElevation = 12.dp
+                                .displayCutoutPadding(),
+                            contentAlignment = Alignment.BottomCenter
                         ) {
-                            Column(
-                                modifier = Modifier.padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            Surface(
+                                modifier = Modifier
+                                    .widthIn(max = 540.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = if (windowInfo.isCompactHeight) 8.dp else 14.dp),
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 6.dp,
+                                shadowElevation = 12.dp
                             ) {
-                                Column {
-                                    Text(
-                                        text = plan.targetLabel,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        if (plan.isRoundTrip) {
-                                            RouteLegendChip(
-                                                color = NavBlue,
-                                                text = "Gidiş %.1f km".format(plan.outboundDistanceMeters / 1000.0)
-                                            )
-                                            RouteLegendChip(
-                                                color = EmeraldPrimary,
-                                                text = "Dönüş %.1f km".format(plan.returnDistanceMeters / 1000.0)
-                                            )
-                                        } else {
-                                            RouteLegendChip(
-                                                color = NavBlue,
-                                                text = "Tek Yön %.1f km".format(plan.outboundDistanceMeters / 1000.0)
-                                            )
+                                Column(
+                                    modifier = Modifier
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(if (windowInfo.isCompactHeight) 14.dp else 18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(if (windowInfo.isCompactHeight) 10.dp else 14.dp)
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = plan.targetLabel,
+                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            if (plan.isRoundTrip) {
+                                                RouteLegendChip(
+                                                    color = NavBlue,
+                                                    text = "Gidiş %.1f km".format(plan.outboundDistanceMeters / 1000.0)
+                                                )
+                                                RouteLegendChip(
+                                                    color = EmeraldPrimary,
+                                                    text = "Dönüş %.1f km".format(plan.returnDistanceMeters / 1000.0)
+                                                )
+                                            } else {
+                                                RouteLegendChip(
+                                                    color = NavBlue,
+                                                    text = "Tek Yön %.1f km".format(plan.outboundDistanceMeters / 1000.0)
+                                                )
+                                            }
                                         }
                                     }
-                                }
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1098,11 +1135,14 @@ fun ChallengeScreen(
                                         Text(
                                             text = "Rotayı Kabul Et",
                                             color = Color.White,
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -1119,6 +1159,7 @@ fun ChallengeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
+                            .displayCutoutPadding()
                     ) {
                         LinearProgressIndicator(
                             progress = { animatedProgress },
@@ -1129,10 +1170,15 @@ fun ChallengeScreen(
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
 
+                        ResponsiveContentContainer(maxWidth = 760.dp) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                                .padding(
+                                    horizontal = windowInfo.horizontalPadding,
+                                    vertical = if (windowInfo.isCompactHeight) 8.dp else 14.dp
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -1231,6 +1277,8 @@ fun ChallengeScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
                             }
                         }
                     }

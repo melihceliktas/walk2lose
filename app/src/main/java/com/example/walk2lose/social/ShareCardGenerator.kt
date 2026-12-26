@@ -14,6 +14,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.example.walk2lose.data.ProfilePhotoHelper
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -30,7 +31,8 @@ object ShareCardGenerator {
         calories: Int,
         duration: String,
         distanceKm: Double,
-        userName: String = ""
+        userName: String = "",
+        avatarBase64: String = ""
     ) {
         try {
             val bitmap = renderCardBitmap(
@@ -40,7 +42,8 @@ object ShareCardGenerator {
                 calories = calories,
                 duration = duration,
                 distanceKm = distanceKm,
-                userName = userName
+                userName = userName,
+                avatarBase64 = avatarBase64
             )
 
             val sharedDir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
@@ -88,7 +91,8 @@ object ShareCardGenerator {
         calories: Int,
         duration: String,
         distanceKm: Double,
-        userName: String
+        userName: String,
+        avatarBase64: String
     ): Bitmap {
         val width = 1080
         val height = 1350
@@ -257,6 +261,31 @@ object ShareCardGenerator {
         canvas.drawRoundRect(footerRect, 32f, 32f, cardFill)
         canvas.drawRoundRect(footerRect, 32f, 32f, cardBorder)
 
+        val avatarBitmap = ProfilePhotoHelper.decodeAvatarBitmap(avatarBase64)
+        val textStartX = if (avatarBitmap != null) {
+            val avatarSize = 76f
+            val avatarLeft = footerRect.left + 26f
+            val avatarTop = footerRect.top + 25f
+            val cx = avatarLeft + avatarSize / 2f
+            val cy = avatarTop + avatarSize / 2f
+            val radius = avatarSize / 2f
+            val clipPath = Path().apply { addCircle(cx, cy, radius, Path.Direction.CW) }
+            canvas.save()
+            canvas.clipPath(clipPath)
+            val destRect = RectF(avatarLeft, avatarTop, avatarLeft + avatarSize, avatarTop + avatarSize)
+            canvas.drawBitmap(avatarBitmap, null, destRect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            canvas.restore()
+            val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeWidth = 3f
+            }
+            canvas.drawCircle(cx, cy, radius, ringPaint)
+            footerRect.left + 124f
+        } else {
+            footerRect.left + 40f
+        }
+
         val walkerLabel = if (userName.isNotBlank()) userName else "Walk2Lose Topluluğu"
         val footerTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
@@ -268,8 +297,8 @@ object ShareCardGenerator {
             textSize = 26f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
-        canvas.drawText(walkerLabel, footerRect.left + 40f, footerRect.top + 56f, footerTitle)
-        canvas.drawText("Adım At • Keşfet • Yarış  —  #Walk2Lose", footerRect.left + 40f, footerRect.top + 98f, footerSub)
+        canvas.drawText(walkerLabel, textStartX, footerRect.top + 56f, footerTitle)
+        canvas.drawText("Adım At • Keşfet • Yarış  —  #Walk2Lose", textStartX, footerRect.top + 98f, footerSub)
 
         return bitmap
     }

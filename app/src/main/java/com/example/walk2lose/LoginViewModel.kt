@@ -15,7 +15,8 @@ data class UserData(
     val age: Int = 0,
     val weight: Int = 0,
     val height: Int = 0,
-    val caloriesBurned: Int = 0
+    val caloriesBurned: Int = 0,
+    val photoBase64: String = ""
 )
 
 data class DailyStats(
@@ -55,6 +56,7 @@ class LoginViewModel : ViewModel() {
         age: Int,
         height: Int,
         weight: Int,
+        photoBase64: String = "",
         onSuccess: () -> Unit,
         onFailure: (Exception) -> Unit
     ) {
@@ -63,13 +65,15 @@ class LoginViewModel : ViewModel() {
                 if (task.isSuccessful) {
                     val uid = task.result.user?.uid
                     if (uid != null) {
+                        val safePhoto = photoBase64.take(com.example.walk2lose.data.ProfilePhotoHelper.MAX_BASE64_LENGTH)
                         val userData = hashMapOf(
                             "firstName" to firstName,
                             "lastName" to lastName,
                             "age" to age,
                             "height" to height,
                             "weight" to weight,
-                            "email" to email
+                            "email" to email,
+                            "photoBase64" to safePhoto
                         )
                         firestore.collection("users").document(uid)
                             .set(userData)
@@ -81,7 +85,8 @@ class LoginViewModel : ViewModel() {
                                         email = email,
                                         age = age,
                                         weight = weight,
-                                        height = height
+                                        height = height,
+                                        photoBase64 = safePhoto
                                     ),
                                     totalSteps = 0,
                                     totalCalories = 0

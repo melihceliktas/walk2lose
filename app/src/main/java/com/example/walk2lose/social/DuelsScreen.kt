@@ -6,9 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,8 +22,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
@@ -43,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,25 +56,30 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.walk2lose.ui.components.ResponsiveContentContainer
+import com.example.walk2lose.ui.components.rememberAdaptiveWindowInfo
 import com.example.walk2lose.ui.theme.CoralBright
 import com.example.walk2lose.ui.theme.CoralSecondary
 import com.example.walk2lose.ui.theme.EmeraldPrimary
 import com.example.walk2lose.ui.theme.IndigoTertiary
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DuelsScreen(
     navController: NavController,
     socialViewModel: SocialViewModel = viewModel()
 ) {
+    val windowInfo = rememberAdaptiveWindowInfo()
+    val isTwoColumn = windowInfo.widthDp >= 720.dp
     val duels by socialViewModel.duels.collectAsState()
     val walkers by socialViewModel.walkers.collectAsState()
     val myUid = socialViewModel.currentUid.orEmpty()
 
-    var showCreateSheet by remember { mutableStateOf(false) }
+    var showCreateSheet by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         socialViewModel.startSocialListeners()
@@ -88,15 +99,17 @@ fun DuelsScreen(
         duels.filter { it.status == "completed" }.take(15)
     }
 
-    Column(
+    ResponsiveContentContainer(
+        maxWidth = 920.dp,
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
+            .displayCutoutPadding()
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = windowInfo.horizontalPadding, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
@@ -146,7 +159,7 @@ fun DuelsScreen(
                                         modifier = Modifier.size(28.dp)
                                     )
                                 }
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Arkadaşınla Aynı Anda Yürü",
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -191,14 +204,36 @@ fun DuelsScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                 }
-                items(activeDuels, key = { it.id }) { duel ->
-                    ActiveDuelCard(
-                        duel = duel,
-                        myUid = myUid,
-                        onEnterRace = {
-                            navController.navigate("challenge/${duel.targetSteps}/${duel.isRoundTrip}?duelId=${duel.id}")
+                if (isTwoColumn) {
+                    items(activeDuels.chunked(2)) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            pair.forEach { duel ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    ActiveDuelCard(
+                                        duel = duel,
+                                        myUid = myUid,
+                                        onEnterRace = {
+                                            navController.navigate("challenge/${duel.targetSteps}/${duel.isRoundTrip}?duelId=${duel.id}")
+                                        }
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
-                    )
+                    }
+                } else {
+                    items(activeDuels, key = { it.id }) { duel ->
+                        ActiveDuelCard(
+                            duel = duel,
+                            myUid = myUid,
+                            onEnterRace = {
+                                navController.navigate("challenge/${duel.targetSteps}/${duel.isRoundTrip}?duelId=${duel.id}")
+                            }
+                        )
+                    }
                 }
             }
 
@@ -226,67 +261,47 @@ fun DuelsScreen(
                         )
                     }
                 }
-            } else {
-                items(openDuels, key = { it.id }) { duel ->
-                    val isMine = duel.creatorUid == myUid
-                    Surface(
+            } else if (isTwoColumn) {
+                items(openDuels.chunked(2)) { pair ->
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(CoralSecondary.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Bolt, contentDescription = null, tint = CoralSecondary)
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (isMine) "Senin Davetin" else duel.creatorName,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "%,d adım • %s".format(
-                                        duel.targetSteps,
-                                        if (duel.isRoundTrip) "Gidiş-Dönüş" else "Tek Yön"
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    if (isMine) {
-                                        navController.navigate("challenge/${duel.targetSteps}/${duel.isRoundTrip}?duelId=${duel.id}")
-                                    } else {
-                                        socialViewModel.acceptDuel(duel.id) {
+                        pair.forEach { duel ->
+                            Box(modifier = Modifier.weight(1f)) {
+                                OpenDuelCard(
+                                    duel = duel,
+                                    isMine = duel.creatorUid == myUid,
+                                    onAction = {
+                                        if (duel.creatorUid == myUid) {
                                             navController.navigate("challenge/${duel.targetSteps}/${duel.isRoundTrip}?duelId=${duel.id}")
+                                        } else {
+                                            socialViewModel.acceptDuel(duel.id) {
+                                                navController.navigate("challenge/${duel.targetSteps}/${duel.isRoundTrip}?duelId=${duel.id}")
+                                            }
                                         }
                                     }
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isMine) EmeraldPrimary else CoralSecondary
-                                )
-                            ) {
-                                Text(
-                                    text = if (isMine) "Başla" else "Kabul Et",
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
                         }
+                        if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                     }
+                }
+            } else {
+                items(openDuels, key = { it.id }) { duel ->
+                    OpenDuelCard(
+                        duel = duel,
+                        isMine = duel.creatorUid == myUid,
+                        onAction = {
+                            if (duel.creatorUid == myUid) {
+                                navController.navigate("challenge/${duel.targetSteps}/${duel.isRoundTrip}?duelId=${duel.id}")
+                            } else {
+                                socialViewModel.acceptDuel(duel.id) {
+                                    navController.navigate("challenge/${duel.targetSteps}/${duel.isRoundTrip}?duelId=${duel.id}")
+                                }
+                            }
+                        }
+                    )
                 }
             }
 
@@ -322,7 +337,9 @@ fun DuelsScreen(
                                 Text(
                                     text = "${duel.creatorName} vs ${duel.opponentName.ifBlank { "Rakip" }}",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "Kazanan: ${winnerName.ifBlank { "-" }} • %,d adım".format(duel.targetSteps),
@@ -335,16 +352,17 @@ fun DuelsScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(92.dp)) }
+            item { Spacer(modifier = Modifier.height(24.dp)) }
         }
     }
 
     if (showCreateSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        var pickedSteps by remember { mutableIntStateOf(3000) }
-        var isRoundTrip by remember { mutableStateOf(true) }
-        var selectedOpponent by remember { mutableStateOf<PublicProfile?>(null) }
+        var pickedSteps by rememberSaveable { mutableIntStateOf(3000) }
+        var isRoundTrip by rememberSaveable { mutableStateOf(true) }
+        var selectedOpponentUid by rememberSaveable { mutableStateOf<String?>(null) }
         val otherWalkers = walkers.filter { it.uid != myUid }
+        val selectedOpponent = otherWalkers.find { it.uid == selectedOpponentUid }
 
         ModalBottomSheet(
             onDismissRequest = { showCreateSheet = false },
@@ -354,6 +372,7 @@ fun DuelsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp),
@@ -366,7 +385,10 @@ fun DuelsScreen(
                 )
 
                 Text("Adım Hedefi", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     listOf(3000, 6000, 10000).forEach { steps ->
                         FilterChip(
                             selected = pickedSteps == steps,
@@ -377,7 +399,10 @@ fun DuelsScreen(
                 }
 
                 Text("Rota Tipi", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     FilterChip(
                         selected = isRoundTrip,
                         onClick = { isRoundTrip = true },
@@ -392,16 +417,19 @@ fun DuelsScreen(
 
                 if (otherWalkers.isNotEmpty()) {
                     Text("Rakip (Opsiyonel)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         FilterChip(
-                            selected = selectedOpponent == null,
-                            onClick = { selectedOpponent = null },
+                            selected = selectedOpponentUid == null,
+                            onClick = { selectedOpponentUid = null },
                             label = { Text("Açık Lobi") }
                         )
-                        otherWalkers.take(2).forEach { walker ->
+                        otherWalkers.take(6).forEach { walker ->
                             FilterChip(
-                                selected = selectedOpponent?.uid == walker.uid,
-                                onClick = { selectedOpponent = walker },
+                                selected = selectedOpponentUid == walker.uid,
+                                onClick = { selectedOpponentUid = walker.uid },
                                 label = { Text(walker.displayName.substringBefore(" ")) }
                             )
                         }
@@ -410,9 +438,8 @@ fun DuelsScreen(
 
                 Button(
                     onClick = {
-                        val opponent = selectedOpponent
-                        val chatRoom = if (opponent != null) {
-                            buildDirectRoomId(myUid, opponent.uid)
+                        val chatRoom = if (selectedOpponent != null) {
+                            buildDirectRoomId(myUid, selectedOpponent.uid)
                         } else {
                             SocialViewModel.GLOBAL_LOUNGE_ROOM
                         }
@@ -420,7 +447,7 @@ fun DuelsScreen(
                         socialViewModel.createDuel(
                             targetSteps = pickedSteps,
                             isRoundTrip = isRoundTrip,
-                            opponent = opponent,
+                            opponent = selectedOpponent,
                             chatRoomToNotify = chatRoom
                         ) { duelId ->
                             navController.navigate("challenge/$pickedSteps/$isRoundTrip?duelId=$duelId")
@@ -440,6 +467,70 @@ fun DuelsScreen(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OpenDuelCard(
+    duel: DuelChallenge,
+    isMine: Boolean,
+    onAction: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(CoralSecondary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Bolt, contentDescription = null, tint = CoralSecondary)
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isMine) "Senin Davetin" else duel.creatorName,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "%,d adım • %s".format(
+                        duel.targetSteps,
+                        if (duel.isRoundTrip) "Gidiş-Dönüş" else "Tek Yön"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = onAction,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isMine) EmeraldPrimary else CoralSecondary
+                )
+            ) {
+                Text(
+                    text = if (isMine) "Başla" else "Kabul Et",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1
+                )
             }
         }
     }
@@ -480,8 +571,12 @@ private fun ActiveDuelCard(
                 Text(
                     text = "Sen vs $oppName",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = EmeraldPrimary.copy(alpha = 0.14f)
@@ -509,7 +604,7 @@ private fun ActiveDuelCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(oppName, style = MaterialTheme.typography.labelSmall, color = IndigoTertiary)
+                    Text(oppName, style = MaterialTheme.typography.labelSmall, color = IndigoTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("%,d / %,d".format(oppSteps, duel.targetSteps), style = MaterialTheme.typography.labelSmall)
                 }
                 LinearProgressIndicator(

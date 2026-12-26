@@ -84,6 +84,19 @@ class ProfileViewModel : ViewModel() {
         updateUserData(updatedUser, {}, {})
     }
 
+    fun updateProfilePhoto(photoBase64: String, onComplete: (Boolean) -> Unit = {}) {
+        val currentData = _userData.value ?: run {
+            onComplete(false)
+            return
+        }
+        val safePhoto = photoBase64.take(com.example.walk2lose.data.ProfilePhotoHelper.MAX_BASE64_LENGTH)
+        updateUserData(
+            updatedUser = currentData.copy(photoBase64 = safePhoto),
+            onSuccess = { onComplete(true) },
+            onFailure = { onComplete(false) }
+        )
+    }
+
     fun signOut() {
         auth.signOut()
         _userData.value = null

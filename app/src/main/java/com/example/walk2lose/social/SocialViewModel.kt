@@ -37,9 +37,13 @@ class SocialViewModel : ViewModel() {
     private val _myInitials = MutableStateFlow("W")
     val myInitials: StateFlow<String> = _myInitials.asStateFlow()
 
+    private val _myPhotoBase64 = MutableStateFlow("")
+    val myPhotoBase64: StateFlow<String> = _myPhotoBase64.asStateFlow()
+
     private val _statusError = MutableStateFlow<String?>(null)
     val statusError: StateFlow<String?> = _statusError.asStateFlow()
 
+    private var identityLoaded = false
     private var postsListener: ListenerRegistration? = null
     private var walkersListener: ListenerRegistration? = null
     private var duelsListener: ListenerRegistration? = null
@@ -62,6 +66,8 @@ class SocialViewModel : ViewModel() {
                 snap?.toObject(PublicProfile::class.java)?.let { profile ->
                     if (profile.displayName.isNotBlank()) _myDisplayName.value = profile.displayName
                     if (profile.initials.isNotBlank()) _myInitials.value = profile.initials
+                    _myPhotoBase64.value = profile.photoBase64
+                    identityLoaded = true
                 }
             }
     }
@@ -169,27 +175,57 @@ class SocialViewModel : ViewModel() {
             onDone(false)
             return
         }
-        val docRef = firestore.collection("social_posts").document()
-        val postMap = hashMapOf(
-            "id" to docRef.id,
-            "authorUid" to uid,
-            "authorName" to _myDisplayName.value.take(80),
-            "authorInitials" to _myInitials.value.take(4),
-            "steps" to steps.coerceIn(0, 500000),
-            "calories" to calories.coerceIn(0, 100000),
-            "duration" to duration.take(20),
-            "distanceKm" to distanceKm.coerceIn(0.0, 500.0),
-            "routeMode" to routeMode.take(40),
-            "caption" to caption.trim().take(280),
-            "likedBy" to emptyList<String>(),
-            "createdAtMillis" to System.currentTimeMillis()
-        )
-        docRef.set(postMap)
-            .addOnSuccessListener { onDone(true) }
-            .addOnFailureListener { e ->
-                Log.e("SocialVM", "Error publishing post", e)
-                onDone(false)
-            }
+        if (steps <= 0) {
+            onDone(false)
+            return
+        }
+
+        val writePost: (String, String, String) -> Unit = { displayName, initials, photoBase64 ->
+            val docRef = firestore.collection("social_posts").document()
+            val postMap = hashMapOf(
+                "id" to docRef.id,
+                "authorUid" to uid,
+                "authorName" to displayName.take(80),
+                "authorInitials" to initials.take(4),
+                "authorPhotoBase64" to photoBase64.take(com.example.walk2lose.data.ProfilePhotoHelper.MAX_BASE64_LENGTH),
+                "steps" to steps.coerceIn(1, 500000),
+                "calories" to calories.coerceIn(0, 100000),
+                "duration" to duration.take(20),
+                "distanceKm" to distanceKm.coerceIn(0.0, 500.0),
+                "routeMode" to routeMode.take(40),
+                "caption" to caption.trim().take(280),
+                "likedBy" to emptyList<String>(),
+                "createdAtMillis" to System.currentTimeMillis()
+            )
+            docRef.set(postMap)
+                .addOnSuccessListener { onDone(true) }
+                .addOnFailureListener { e ->
+                    Log.e("SocialVM", "Error publishing post", e)
+                    onDone(false)
+                }
+        }
+
+        if (identityLoaded) {
+            writePost(_myDisplayName.value, _myInitials.value, _myPhotoBase64.value)
+        } else {
+            firestore.collection("public_profiles").document(uid).get()
+                .addOnSuccessListener { snap ->
+                    val profile = snap.toObject(PublicProfile::class.java)
+                    val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: _myDisplayName.value
+                    val initials = profile?.initials?.takeIf { it.isNotBlank() } ?: _myInitials.value
+                    val photo = profile?.photoBase64 ?: _myPhotoBase64.value
+                    if (profile != null) {
+                        _myDisplayName.value = name
+                        _myInitials.value = initials
+                        _myPhotoBase64.value = photo
+                        identityLoaded = true
+                    }
+                    writePost(name, initials, photo)
+                }
+                .addOnFailureListener {
+                    writePost(_myDisplayName.value, _myInitials.value, _myPhotoBase64.value)
+                }
+        }
     }
 
     fun toggleLike(post: SocialPost) {
@@ -350,7 +386,8 @@ class SocialViewModel : ViewModel() {
                 "displayName" to displayName,
                 "initials" to initials.take(4),
                 "totalSteps" to totalSteps.coerceIn(0, 50_000_000),
-                "totalCalories" to totalCalories.coerceIn(0, 10_000_000)
+                "totalCalories" to totalCalories.coerceIn(0, 10_000_000),
+                "photoBase64" to userData.photoBase64.take(com.example.walk2lose.data.ProfilePhotoHelper.MAX_BASE64_LENGTH)
             )
             FirebaseFirestore.getInstance()
                 .collection("public_profiles")

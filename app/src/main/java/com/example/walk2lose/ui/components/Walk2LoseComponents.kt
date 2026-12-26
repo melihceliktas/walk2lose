@@ -14,14 +14,25 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -32,8 +43,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.walk2lose.data.ProfilePhotoHelper
+import com.example.walk2lose.ui.theme.EmeraldBright
+import com.example.walk2lose.ui.theme.EmeraldPrimary
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -211,5 +228,59 @@ fun StaggeredEntrance(
             )
     ) {
         content()
+    }
+}
+
+/**
+ * Reusable circular user avatar that renders an optional Base64 profile picture
+ * and falls back cleanly to an emerald gradient initials badge.
+ */
+@Composable
+fun UserAvatar(
+    photoBase64: String,
+    initials: String,
+    size: Dp = 44.dp,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "Profil Fotoğrafı",
+    onClick: (() -> Unit)? = null
+) {
+    val imageBitmap = remember(photoBase64) {
+        ProfilePhotoHelper.decodeAvatarImageBitmap(photoBase64)
+    }
+    val label = initials.ifBlank { "W" }.take(2).uppercase()
+    val fontSize = (size.value * 0.36f).coerceIn(12f, 34f).sp
+
+    val baseModifier = modifier
+        .size(size)
+        .clip(CircleShape)
+        .let { m -> if (onClick != null) m.clickable(onClick = onClick) else m }
+
+    if (imageBitmap != null) {
+        Box(
+            modifier = baseModifier
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                bitmap = imageBitmap,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    } else {
+        Box(
+            modifier = baseModifier
+                .background(Brush.linearGradient(listOf(EmeraldPrimary, EmeraldBright))),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = Color.White,
+                fontSize = fontSize,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
     }
 }

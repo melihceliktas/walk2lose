@@ -5,7 +5,8 @@ data class PublicProfile(
     val displayName: String = "",
     val initials: String = "",
     val totalSteps: Int = 0,
-    val totalCalories: Int = 0
+    val totalCalories: Int = 0,
+    val photoBase64: String = ""
 )
 
 data class SocialPost(
@@ -13,6 +14,7 @@ data class SocialPost(
     val authorUid: String = "",
     val authorName: String = "",
     val authorInitials: String = "",
+    val authorPhotoBase64: String = "",
     val steps: Int = 0,
     val calories: Int = 0,
     val duration: String = "00:00",

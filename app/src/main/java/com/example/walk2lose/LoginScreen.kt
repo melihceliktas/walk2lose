@@ -5,7 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +38,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,8 +52,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.walk2lose.ui.components.ResponsiveContentContainer
 import com.example.walk2lose.ui.components.StaggeredEntrance
 import com.example.walk2lose.ui.components.Walk2LoseAnimatedLogo
+import com.example.walk2lose.ui.components.rememberAdaptiveWindowInfo
 import com.example.walk2lose.ui.theme.EmeraldBright
 import com.example.walk2lose.ui.theme.EmeraldPrimary
 
@@ -58,30 +64,32 @@ fun LoginScreen(
     navController: NavController,
     viewModel: LoginViewModel = viewModel()
 ) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
+    val windowInfo = rememberAdaptiveWindowInfo()
+    val isSplitLayout = windowInfo.widthDp >= 720.dp
+
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val isLoading by viewModel.isLoading.collectAsState()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .navigationBarsPadding()
-    ) {
-        // Brand Hero Header with new animated W-trail emblem
+    val brandHero: @Composable (Modifier) -> Unit = { heroModifier ->
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = heroModifier
                 .background(Brush.linearGradient(listOf(Color(0xFF064E3B), EmeraldPrimary, EmeraldBright)))
                 .statusBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 38.dp)
+                .displayCutoutPadding()
+                .padding(
+                    horizontal = if (isSplitLayout) 36.dp else 24.dp,
+                    vertical = if (windowInfo.isCompactHeight && !isSplitLayout) 18.dp else 36.dp
+                ),
+            contentAlignment = if (isSplitLayout) Alignment.CenterStart else Alignment.TopStart
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Walk2LoseAnimatedLogo(size = 68.dp, animate = true)
+            Column(verticalArrangement = Arrangement.spacedBy(if (windowInfo.isCompactHeight && !isSplitLayout) 8.dp else 12.dp)) {
+                Walk2LoseAnimatedLogo(
+                    size = if (windowInfo.isCompactHeight && !isSplitLayout) 52.dp else 68.dp,
+                    animate = true
+                )
                 Text(
                     text = "Walk2Lose",
                     style = MaterialTheme.typography.displaySmall,
@@ -94,11 +102,13 @@ fun LoginScreen(
                 )
             }
         }
+    }
 
+    val formContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .padding(horizontal = windowInfo.horizontalPadding, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             StaggeredEntrance(index = 0) {
@@ -227,6 +237,49 @@ fun LoginScreen(
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.primary
                 )
+            }
+        }
+    }
+
+    if (isSplitLayout) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            brandHero(
+                Modifier
+                    .weight(0.42f)
+                    .fillMaxHeight()
+            )
+            Box(
+                modifier = Modifier
+                    .weight(0.58f)
+                    .fillMaxHeight()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .displayCutoutPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.Center
+            ) {
+                ResponsiveContentContainer(maxWidth = 520.dp) {
+                    formContent()
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+        ) {
+            brandHero(Modifier.fillMaxWidth())
+            ResponsiveContentContainer(maxWidth = 540.dp) {
+                formContent()
             }
         }
     }
