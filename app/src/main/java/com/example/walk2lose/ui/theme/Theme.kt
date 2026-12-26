@@ -1,54 +1,58 @@
 package com.example.walk2lose.ui.theme
 
-import android.app.Activity
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Purple80,
-    secondary = PurpleGrey80,
-    tertiary = Pink80
+    primary = EmeraldBright,
+    onPrimary = Color(0xFF022C22),
+    primaryContainer = EmeraldContainerDark,
+    onPrimaryContainer = EmeraldOnContainerDark,
+    secondary = CoralBright,
+    onSecondary = Color(0xFF431407),
+    secondaryContainer = CoralContainerDark,
+    onSecondaryContainer = CoralOnContainerDark,
+    tertiary = IndigoBright,
+    onTertiary = Color(0xFF1E1B4B),
+    tertiaryContainer = IndigoContainerDark,
+    onTertiaryContainer = IndigoOnContainerDark,
+    background = SlateBgDark,
+    onBackground = SlateOnSurfaceDark,
+    surface = SlateSurfaceDark,
+    onSurface = SlateOnSurfaceDark,
+    surfaceVariant = SlateSurfaceVariantDark,
+    onSurfaceVariant = SlateOnSurfaceVariantDark,
+    outline = SlateOutlineDark,
+    error = ErrorRedDark,
+    onError = Color(0xFF450A0A)
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Purple40,
-    secondary = PurpleGrey40,
-    tertiary = Pink40
-
-    /* Other default colors to override
-    background = Color(0xFFFFFBFE),
-    surface = Color(0xFFFFFBFE),
+    primary = EmeraldPrimary,
     onPrimary = Color.White,
+    primaryContainer = EmeraldContainerLight,
+    onPrimaryContainer = EmeraldOnContainerLight,
+    secondary = CoralSecondary,
     onSecondary = Color.White,
+    secondaryContainer = CoralContainerLight,
+    onSecondaryContainer = CoralOnContainerLight,
+    tertiary = IndigoTertiary,
     onTertiary = Color.White,
-    onBackground = Color(0xFF1C1B1F),
-    onSurface = Color(0xFF1C1B1F),
-
-    primary = Color(70, 70, 85),
-    secondary = Color(148, 149, 139),
-    background = Color(183, 182, 193),
-
-
-    */
-)
-
-val MinimalColors = lightColorScheme(
-    primary = Color(100, 104, 129),
-    secondary = Color(99, 89, 92),
-    background = Color(64, 78, 77),
-    surface = Color.White,
-    onPrimary = Color.White,
-    onSecondary = Color.White,
-    onBackground = Color.Black,
-    onSurface = Color.Black
+    tertiaryContainer = IndigoContainerLight,
+    onTertiaryContainer = IndigoOnContainerLight,
+    background = SlateBgLight,
+    onBackground = SlateOnSurfaceLight,
+    surface = SlateSurfaceLight,
+    onSurface = SlateOnSurfaceLight,
+    surfaceVariant = SlateSurfaceVariantLight,
+    onSurfaceVariant = SlateOnSurfaceVariantLight,
+    outline = SlateOutlineLight,
+    error = ErrorRed,
+    onError = Color.White
 )
 
 @Composable
@@ -56,44 +60,11 @@ fun Walk2LoseTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colors = if (darkTheme) {
-        MinimalColors
-
-    } else {
-        MinimalColors
-    }
-
-    MaterialTheme(
-        colorScheme = colors,
-        typography = Typography,
-        content = content
-    )
-}
-
-
-
-
-/*
-@Composable
-fun Walk2LoseTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit
-) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
-    }
+    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
 
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
         content = content
     )
-}*/
+}

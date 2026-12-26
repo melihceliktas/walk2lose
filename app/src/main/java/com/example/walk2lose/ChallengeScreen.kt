@@ -1,43 +1,69 @@
 package com.example.walk2lose
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
 import android.location.Location
 import android.os.Build
 import android.os.Looper
-import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,11 +71,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -57,25 +82,72 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.walk2lose.ui.theme.CoralSecondary
+import com.example.walk2lose.ui.theme.EmeraldBright
+import com.example.walk2lose.ui.theme.EmeraldPrimary
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
-import org.osmdroid.tileprovider.tilesource.XYTileSource
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polyline
-import kotlin.math.abs
+import kotlinx.coroutines.delay
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.visibility
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private const val OPENFREEMAP_LIBERTY_STYLE = "https://tiles.openfreemap.org/styles/liberty"
+private const val SOURCE_OUTBOUND = "source-outbound"
+private const val SOURCE_RETURN = "source-return"
+private const val SOURCE_START = "source-start"
+private const val SOURCE_USER = "source-user"
+private const val SOURCE_TARGET = "source-target"
+
+private const val LAYER_RETURN_CASING = "layer-return-casing"
+private const val LAYER_RETURN_LINE = "layer-return-line"
+private const val LAYER_OUTBOUND_CASING = "layer-outbound-casing"
+private const val LAYER_OUTBOUND_LINE = "layer-outbound-line"
+private const val LAYER_START_PIN = "layer-start-pin"
+private const val LAYER_TARGET_PULSE = "layer-target-pulse"
+private const val LAYER_TARGET_OUTER = "layer-target-outer"
+private const val LAYER_TARGET_INNER = "layer-target-inner"
+private const val LAYER_USER_HALO = "layer-user-halo"
+private const val LAYER_USER_PUCK = "layer-user-puck"
+
+private val NavBannerDark = Color(0xFF1C1C1E)
+private val NavBlue = Color(0xFF007AFF)
 
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun ChallengeScreen(
     selectedSteps: Int,
+    isRoundTrip: Boolean = true,
     viewModel: ChallengeViewModel = viewModel(),
     udviewModel: ProfileViewModel = viewModel(),
     navController: NavController
@@ -84,81 +156,218 @@ fun ChallengeScreen(
     val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var userLocation by remember { mutableStateOf<GeoPoint?>(null) }
-    val targetLocation by viewModel.targetLocation.collectAsState()
-    var toTargetPoints by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }
-    var toStartPoints by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }
-
-    var totalDistanceWalked by remember { mutableStateOf(0.0) }
-    var lastLocation by remember { mutableStateOf<GeoPoint?>(null) }
-    var totalDistance by remember { mutableIntStateOf(0) }
-    var totalDuration by remember { mutableIntStateOf(0) }
-
-    val isPaused by viewModel.isPaused.collectAsState()
-    var isRouteLoading by remember { mutableStateOf(false) }
+    val userData by udviewModel.userData.collectAsState()
+    val routePlan by viewModel.routePlan.collectAsState()
+    val phase by viewModel.phase.collectAsState()
+    val isRouteLoading by viewModel.isRouteLoading.collectAsState()
+    val routeError by viewModel.routeError.collectAsState()
     val elapsed by viewModel.elapsedTime.collectAsState()
-    var reachedTarget by remember { mutableStateOf(false) }
+    val isPaused by viewModel.isPaused.collectAsState()
 
-    var distanceText by remember { mutableStateOf("") }
-    var durationText by remember { mutableStateOf("") }
-    var caloriesText by remember { mutableStateOf("") }
+    var userLocation by remember { mutableStateOf<LatLng?>(null) }
+    var lastLocation by remember { mutableStateOf<LatLng?>(null) }
+    var totalDistanceWalked by remember { mutableDoubleStateOf(0.0) }
+    var is3dFollowMode by remember { mutableStateOf(true) }
+    var controlsExpanded by remember { mutableStateOf(false) }
+    var showFinishDialog by remember { mutableStateOf(false) }
+    var hasCompleted by remember { mutableStateOf(false) }
 
-    val userIcon = remember(context) { context.scaledDrawableFromRes(R.drawable.ic_user_marker) }
-    val targetIcon = remember(context) { context.scaledDrawableFromRes(R.drawable.ic_target_marker) }
+    var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
+    var mapStyleReady by remember { mutableStateOf(false) }
 
-    val osmTileSource = remember {
-        XYTileSource(
-            "OpenStreetMapStandard",
-            0,
-            19,
-            256,
-            ".png",
-            arrayOf("https://tile.openstreetmap.org/"),
-            "© OpenStreetMap contributors"
-        )
-    }
+    // Cinematic intro animation state (PREVIEW phase)
+    val outboundDrawProgress = remember { Animatable(0f) }
+    val returnDrawProgress = remember { Animatable(0f) }
+    var introCaption by remember { mutableStateOf("Hedef nokta belirleniyor...") }
+    var introReadyForDecision by remember { mutableStateOf(false) }
+
+    // Continuous pulse for target ring during PREVIEW
+    val infiniteTransition = rememberInfiniteTransition(label = "targetPulse")
+    val pulseProgress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "pulse"
+    )
+
+    val userWeightKg = (userData?.weight ?: 70).coerceAtLeast(40)
+    val userHeightCm = userData?.height ?: 170
+    val strideMeters = if (userHeightCm in 120..230) (userHeightCm * 0.414) / 100.0 else 0.72
 
     val mapView = remember(context) {
         MapView(context).apply {
-            setTileSource(osmTileSource)
-            setMultiTouchControls(true)
-            controller.setZoom(15.5)
+            onCreate(null)
+            getMapAsync { map ->
+                map.uiSettings.isCompassEnabled = false
+                map.uiSettings.isLogoEnabled = false
+                map.uiSettings.isAttributionEnabled = false
+                map.setStyle(Style.Builder().fromUri(OPENFREEMAP_LIBERTY_STYLE)) { style ->
+                    // Keep map minimal like Apple Maps: hide cluttered POI icons, keep 3D buildings & streets
+                    style.layers.forEach { layer ->
+                        if (layer.id.lowercase().contains("poi")) {
+                            layer.setProperties(visibility(Property.NONE))
+                        }
+                    }
+
+                    style.addSource(GeoJsonSource(SOURCE_RETURN))
+                    style.addSource(GeoJsonSource(SOURCE_OUTBOUND))
+                    style.addSource(GeoJsonSource(SOURCE_START))
+                    style.addSource(GeoJsonSource(SOURCE_TARGET))
+                    style.addSource(GeoJsonSource(SOURCE_USER))
+
+                    // Return-to-start route (Emerald green)
+                    style.addLayer(
+                        LineLayer(LAYER_RETURN_CASING, SOURCE_RETURN).withProperties(
+                            lineColor("#047857"),
+                            lineWidth(9f),
+                            lineOpacity(0.85f),
+                            lineCap(Property.LINE_CAP_ROUND),
+                            lineJoin(Property.LINE_JOIN_ROUND)
+                        )
+                    )
+                    style.addLayer(
+                        LineLayer(LAYER_RETURN_LINE, SOURCE_RETURN).withProperties(
+                            lineColor("#10B981"),
+                            lineWidth(6f),
+                            lineOpacity(0.95f),
+                            lineCap(Property.LINE_CAP_ROUND),
+                            lineJoin(Property.LINE_JOIN_ROUND)
+                        )
+                    )
+
+                    // Outbound route (Apple Maps Blue)
+                    style.addLayer(
+                        LineLayer(LAYER_OUTBOUND_CASING, SOURCE_OUTBOUND).withProperties(
+                            lineColor("#0051B3"),
+                            lineWidth(10f),
+                            lineOpacity(0.9f),
+                            lineCap(Property.LINE_CAP_ROUND),
+                            lineJoin(Property.LINE_JOIN_ROUND)
+                        )
+                    )
+                    style.addLayer(
+                        LineLayer(LAYER_OUTBOUND_LINE, SOURCE_OUTBOUND).withProperties(
+                            lineColor("#007AFF"),
+                            lineWidth(6.5f),
+                            lineOpacity(1f),
+                            lineCap(Property.LINE_CAP_ROUND),
+                            lineJoin(Property.LINE_JOIN_ROUND)
+                        )
+                    )
+
+                    // Starting point marker (Emerald green home dot with white border)
+                    style.addLayer(
+                        CircleLayer(LAYER_START_PIN, SOURCE_START).withProperties(
+                            circleRadius(7.5f),
+                            circleColor("#10B981"),
+                            circleStrokeColor("#FFFFFF"),
+                            circleStrokeWidth(2.5f)
+                        )
+                    )
+
+                    // Pulsing target ring + red/coral target pin
+                    style.addLayer(
+                        CircleLayer(LAYER_TARGET_PULSE, SOURCE_TARGET).withProperties(
+                            circleRadius(14f),
+                            circleColor("#EF4444"),
+                            circleOpacity(0.3f)
+                        )
+                    )
+                    style.addLayer(
+                        CircleLayer(LAYER_TARGET_OUTER, SOURCE_TARGET).withProperties(
+                            circleRadius(10.5f),
+                            circleColor("#FFFFFF")
+                        )
+                    )
+                    style.addLayer(
+                        CircleLayer(LAYER_TARGET_INNER, SOURCE_TARGET).withProperties(
+                            circleRadius(6.8f),
+                            circleColor("#EF4444")
+                        )
+                    )
+
+                    // User navigation puck
+                    style.addLayer(
+                        CircleLayer(LAYER_USER_HALO, SOURCE_USER).withProperties(
+                            circleRadius(18f),
+                            circleColor("#007AFF"),
+                            circleOpacity(0.2f)
+                        )
+                    )
+                    style.addLayer(
+                        CircleLayer(LAYER_USER_PUCK, SOURCE_USER).withProperties(
+                            circleRadius(8.5f),
+                            circleColor("#007AFF"),
+                            circleStrokeColor("#FFFFFF"),
+                            circleStrokeWidth(3f)
+                        )
+                    )
+
+                    mapLibreMap = map
+                    mapStyleReady = true
+                }
+            }
         }
     }
 
-    // Bind MapView lifecycle to Compose lifecycle
     DisposableEffect(lifecycleOwner, mapView) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
                 Lifecycle.Event.ON_RESUME -> mapView.onResume()
                 Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            mapView.onDetach()
+            mapView.onDestroy()
         }
     }
 
-    BackHandler(enabled = true) { }
+    BackHandler(enabled = true) {
+        if (phase == ChallengePhase.PREVIEW) {
+            navController.popBackStack()
+        } else {
+            showFinishDialog = true
+        }
+    }
 
-    LaunchedEffect(Unit) { udviewModel.loadUserData() }
-    LaunchedEffect(Unit) { viewModel.resetTimer() }
+    LaunchedEffect(Unit) {
+        udviewModel.loadUserData()
+        viewModel.resetTimer()
+    }
 
-    // Location updates
+    // Location updates (only accumulate walked distance once challenge is ACTIVE)
     DisposableEffect(lifecycleOwner) {
         val locationCallback = object : LocationCallback() {
             override fun onLocationResult(locationResult: LocationResult) {
                 locationResult.locations.lastOrNull()?.let { location ->
-                    userLocation = GeoPoint(location.latitude, location.longitude)
+                    val newPoint = LatLng(location.latitude, location.longitude)
+                    val previous = lastLocation
+                    if (phase != ChallengePhase.PREVIEW &&
+                        !isPaused &&
+                        previous != null &&
+                        (!location.hasAccuracy() || location.accuracy <= 35f)
+                    ) {
+                        val delta = calculateDistance(previous, newPoint)
+                        if (delta in 2f..60f) {
+                            totalDistanceWalked += delta
+                        }
+                    }
+                    lastLocation = newPoint
+                    userLocation = newPoint
                 }
             }
         }
 
-        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000L)
-            .setMinUpdateIntervalMillis(3000L)
+        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 4000L)
+            .setMinUpdateIntervalMillis(2000L)
             .build()
 
         if (ContextCompat.checkSelfPermission(
@@ -166,6 +375,13 @@ fun ChallengeScreen(
                 Manifest.permission.ACCESS_FINE_LOCATION
             ) == PackageManager.PERMISSION_GRANTED
         ) {
+            fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
+                if (loc != null && userLocation == null) {
+                    val initial = LatLng(loc.latitude, loc.longitude)
+                    userLocation = initial
+                    lastLocation = initial
+                }
+            }
             fusedLocationClient.requestLocationUpdates(
                 locationRequest,
                 locationCallback,
@@ -178,126 +394,380 @@ fun ChallengeScreen(
         }
     }
 
-    // Track walked distance
+    // Generate street-snapped route once GPS fix arrives
     LaunchedEffect(userLocation) {
-        val current = userLocation
-        val previous = lastLocation
-        if (!isPaused && previous != null && current != null) {
-            totalDistanceWalked += calculateDistance(previous, current)
-        }
-        lastLocation = current
-    }
-
-    // Center camera smoothly on user location
-    LaunchedEffect(userLocation) {
-        userLocation?.let { loc ->
-            mapView.controller.animateTo(loc, 16.0, 500L)
-        }
-    }
-
-    // Generate target location once user location is available
-    LaunchedEffect(userLocation) {
-        val current = userLocation
-        if (current != null && targetLocation == null) {
-            isRouteLoading = true
-            val randomLoc = try {
-                generateValidTarget(current, selectedSteps)
-            } catch (e: Exception) {
-                Log.e("ChallengeScreen", "Error generating target", e)
-                generateRandomLocation(current, selectedSteps)
-            }
-            if (randomLoc != null) {
-                viewModel.setTargetLocation(randomLoc)
-            }
-            isRouteLoading = false
-        }
-    }
-
-    LaunchedEffect(toTargetPoints, toStartPoints, isPaused) {
-        if ((toTargetPoints.isNotEmpty() || toStartPoints.isNotEmpty()) && !isPaused) {
-            viewModel.startTimer()
-        } else {
-            viewModel.stopTimer()
-        }
-    }
-
-    // Fetch walking route from OSRM (OpenStreetMap)
-    LaunchedEffect(userLocation, targetLocation) {
         val origin = userLocation
-        val target = targetLocation
-        if (origin != null && target != null) {
-            isRouteLoading = true
-            try {
-                val toTargetRoute = OsrmClient.fetchWalkingRoute(origin, target)
-                val toStartRoute = OsrmClient.fetchWalkingRoute(target, origin)
+        if (origin != null && routePlan == null && !isRouteLoading && routeError == null) {
+            viewModel.generateRoute(origin, selectedSteps, userHeightCm, isRoundTrip)
+        }
+    }
 
-                toTargetPoints = toTargetRoute?.points ?: listOf(origin, target)
-                toStartPoints = toStartRoute?.points ?: listOf(target, origin)
+    // Pulse the target halo layer on MapLibre during PREVIEW
+    LaunchedEffect(mapStyleReady, pulseProgress, phase) {
+        val style = mapLibreMap?.style ?: return@LaunchedEffect
+        val pulseLayer = style.getLayerAs<CircleLayer>(LAYER_TARGET_PULSE) ?: return@LaunchedEffect
+        if (phase == ChallengePhase.PREVIEW) {
+            pulseLayer.setProperties(
+                circleRadius(12f + pulseProgress * 22f),
+                circleOpacity((1f - pulseProgress) * 0.45f)
+            )
+        } else {
+            pulseLayer.setProperties(circleRadius(10f), circleOpacity(0f))
+        }
+    }
 
-                val dist1 = toTargetRoute?.distanceMeters ?: calculateDistance(origin, target).toInt()
-                val dist2 = toStartRoute?.distanceMeters ?: calculateDistance(target, origin).toInt()
-                totalDistance = dist1 + dist2
+    // Cinematic 3-stage intro animation whenever a new route loads in PREVIEW phase
+    LaunchedEffect(mapStyleReady, routePlan, phase) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        val plan = routePlan ?: return@LaunchedEffect
+        if (phase != ChallengePhase.PREVIEW) {
+            outboundDrawProgress.snapTo(1f)
+            returnDrawProgress.snapTo(1f)
+            introReadyForDecision = false
+            return@LaunchedEffect
+        }
 
-                if (totalDistance > 0) {
-                    distanceText = "%.2f km".format(totalDistance / 1000.0)
+        introReadyForDecision = false
+        outboundDrawProgress.snapTo(0f)
+        returnDrawProgress.snapTo(0f)
+
+        // Stage 1: Dramatic 3D fly-to the Target Point
+        introCaption = "Hedef: ${plan.targetLabel}"
+        val targetCam = CameraPosition.Builder()
+            .target(plan.targetPoint)
+            .zoom(17.1)
+            .tilt(55.0)
+            .bearing(calculateBearing(plan.startPoint, plan.targetPoint).toDouble())
+            .build()
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(targetCam), 1100)
+        delay(1250)
+
+        // Stage 2: Pull back to full overview & progressively draw Outbound (blue), then Return (emerald) if round-trip
+        introCaption = if (plan.isRoundTrip) "Gidiş ve dönüş rotası çiziliyor..." else "Tek yön rotası çiziliyor..."
+        val boundsBuilder = LatLngBounds.Builder()
+        plan.outboundPoints.forEach { boundsBuilder.include(it) }
+        plan.returnPoints.forEach { boundsBuilder.include(it) }
+        boundsBuilder.include(plan.startPoint)
+        boundsBuilder.include(plan.targetPoint)
+        map.animateCamera(
+            CameraUpdateFactory.newLatLngBounds(boundsBuilder.build(), 100, 220, 100, 380),
+            950
+        )
+
+        outboundDrawProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing)
+        )
+        if (plan.isRoundTrip && plan.returnPoints.size >= 2) {
+            returnDrawProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing)
+            )
+        } else {
+            returnDrawProgress.snapTo(1f)
+        }
+
+        // Stage 3: Ready for user to Accept or Retry
+        introCaption = "Rotayı beğendin mi?"
+        introReadyForDecision = true
+    }
+
+    // Update MapLibre GeoJSON sources & layer emphasis based on phase + draw progress
+    LaunchedEffect(
+        mapStyleReady,
+        routePlan,
+        userLocation,
+        phase,
+        outboundDrawProgress.value,
+        returnDrawProgress.value
+    ) {
+        val style = mapLibreMap?.style ?: return@LaunchedEffect
+
+        userLocation?.let { loc ->
+            style.getSourceAs<GeoJsonSource>(SOURCE_USER)?.setGeoJson(
+                Feature.fromGeometry(Point.fromLngLat(loc.longitude, loc.latitude))
+            )
+        }
+
+        val plan = routePlan ?: return@LaunchedEffect
+
+        style.getSourceAs<GeoJsonSource>(SOURCE_START)?.setGeoJson(
+            Feature.fromGeometry(Point.fromLngLat(plan.startPoint.longitude, plan.startPoint.latitude))
+        )
+        style.getSourceAs<GeoJsonSource>(SOURCE_TARGET)?.setGeoJson(
+            Feature.fromGeometry(Point.fromLngLat(plan.targetPoint.longitude, plan.targetPoint.latitude))
+        )
+
+        // Slice outbound & return polylines according to intro draw progress
+        val outboundSlice = slicePolyline(plan.outboundPoints, outboundDrawProgress.value)
+        val returnSlice = slicePolyline(plan.returnPoints, returnDrawProgress.value)
+
+        style.getSourceAs<GeoJsonSource>(SOURCE_OUTBOUND)?.setGeoJson(pointsToFeatureCollection(outboundSlice))
+        style.getSourceAs<GeoJsonSource>(SOURCE_RETURN)?.setGeoJson(pointsToFeatureCollection(returnSlice))
+
+        // Adjust route layer emphasis depending on phase
+        val outOpacity = if (phase == ChallengePhase.ACTIVE_RETURN) 0.3f else 1f
+        val outWidth = if (phase == ChallengePhase.ACTIVE_RETURN) 4.5f else 6.5f
+        val retOpacity = if (phase == ChallengePhase.ACTIVE_OUTBOUND) 0.35f else 1f
+        val retWidth = if (phase == ChallengePhase.ACTIVE_OUTBOUND) 4.5f else 6.5f
+
+        style.getLayerAs<LineLayer>(LAYER_OUTBOUND_LINE)?.setProperties(lineOpacity(outOpacity), lineWidth(outWidth))
+        style.getLayerAs<LineLayer>(LAYER_OUTBOUND_CASING)?.setProperties(lineOpacity(outOpacity * 0.85f), lineWidth(outWidth + 3.5f))
+        style.getLayerAs<LineLayer>(LAYER_RETURN_LINE)?.setProperties(lineOpacity(retOpacity), lineWidth(retWidth))
+        style.getLayerAs<LineLayer>(LAYER_RETURN_CASING)?.setProperties(lineOpacity(retOpacity * 0.85f), lineWidth(retWidth + 3.5f))
+    }
+
+    // Active Navigation Camera (3D tilted follow vs Full Overview) — only after user accepts route
+    LaunchedEffect(mapStyleReady, routePlan, userLocation, is3dFollowMode, phase) {
+        if (phase == ChallengePhase.PREVIEW) return@LaunchedEffect
+        val map = mapLibreMap ?: return@LaunchedEffect
+        val loc = userLocation ?: return@LaunchedEffect
+        val plan = routePlan ?: return@LaunchedEffect
+
+        if (is3dFollowMode) {
+            val activePts = if (phase == ChallengePhase.ACTIVE_OUTBOUND) plan.outboundPoints else plan.returnPoints
+            val lookTarget = activePts.getOrNull(3)
+                ?: if (phase == ChallengePhase.ACTIVE_OUTBOUND) plan.targetPoint else plan.startPoint
+            val bearing = calculateBearing(loc, lookTarget).toDouble()
+            val position = CameraPosition.Builder()
+                .target(loc)
+                .zoom(16.8)
+                .tilt(52.0)
+                .bearing(bearing)
+                .build()
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(position), 700)
+        } else {
+            val boundsBuilder = LatLngBounds.Builder()
+            plan.outboundPoints.forEach { boundsBuilder.include(it) }
+            plan.returnPoints.forEach { boundsBuilder.include(it) }
+            boundsBuilder.include(loc)
+            boundsBuilder.include(plan.targetPoint)
+            map.animateCamera(
+                CameraUpdateFactory.newLatLngBounds(boundsBuilder.build(), 100, 240, 100, 220),
+                650
+            )
+        }
+    }
+
+    val totalDistance = routePlan?.totalDistanceMeters ?: (selectedSteps * strideMeters).roundToInt()
+    val totalDurationSec = routePlan?.totalDurationSeconds ?: ((totalDistance / 1.33).roundToInt())
+    val remainingMeters = (totalDistance - totalDistanceWalked.roundToInt()).coerceAtLeast(0)
+    val estimatedMinutes = (totalDurationSec / 60).coerceAtLeast(1)
+    val estimatedCalories = ((3.5 * 3.5 * userWeightKg / 200.0) * estimatedMinutes).roundToInt()
+    val walkedSteps = (totalDistanceWalked / strideMeters).roundToInt()
+
+    val rawProgress = if (totalDistance > 0) {
+        (totalDistanceWalked / totalDistance.toDouble()).coerceIn(0.0, 1.0)
+    } else 0.0
+    val animatedProgress by animateFloatAsState(targetValue = rawProgress.toFloat(), label = "progress")
+
+    val minutes = elapsed / 60
+    val seconds = elapsed % 60
+    val formattedDuration = String.format("%02d:%02d", minutes, seconds)
+
+    // Auto-switch to Return-to-Start (round-trip) or complete immediately (one-way) when arriving at target
+    LaunchedEffect(userLocation, routePlan, phase) {
+        if (phase != ChallengePhase.ACTIVE_OUTBOUND) return@LaunchedEffect
+        val current = userLocation ?: return@LaunchedEffect
+        val plan = routePlan ?: return@LaunchedEffect
+        if (calculateDistance(current, plan.targetPoint) <= 25f) {
+            if (plan.isRoundTrip) {
+                viewModel.startReturnToStart()
+            } else if (!hasCompleted) {
+                hasCompleted = true
+                val caloriesBurned = ((3.5 * 3.5 * userWeightKg / 200.0) * (elapsed / 60.0).coerceAtLeast(1.0)).roundToInt()
+                val finalSteps = maxOf(selectedSteps, walkedSteps)
+                udviewModel.updateCaloriesBurned(caloriesBurned)
+                udviewModel.saveDailyStats(finalSteps, caloriesBurned)
+                viewModel.stopTimer()
+                navController.navigate("finish/$finalSteps/$caloriesBurned/$formattedDuration") {
+                    popUpTo("challenge/$selectedSteps/$isRoundTrip") { inclusive = true }
                 }
-
-                totalDuration = (toTargetRoute?.durationSeconds ?: 0) + (toStartRoute?.durationSeconds ?: 0)
-                val minutes = totalDuration / 60
-                durationText = "$minutes dakika"
-
-                val userWeightKg = udviewModel.userData.value?.weight ?: 0
-                val met = 3.5
-                val caloriesBurned = (met * 3.5 * userWeightKg / 200) * minutes
-                caloriesText = "%.0f kcal".format(caloriesBurned)
-            } catch (e: Exception) {
-                Log.e("OSRM", "Error fetching walking route", e)
-            } finally {
-                isRouteLoading = false
             }
         }
     }
 
-    // Progress calculation
-    val progress = when {
-        totalDistance <= 0 -> 0.0
-        !reachedTarget -> (totalDistanceWalked / (totalDistance / 2.0)).coerceIn(0.0, 1.0) * 0.5
-        else -> 0.5 + ((totalDistanceWalked - (totalDistance / 2.0)) / (totalDistance / 2.0)).coerceIn(0.0, 1.0) * 0.5
-    }
+    // Auto-complete challenge when returning to start after target or reaching 100% distance
+    LaunchedEffect(rawProgress, userLocation, phase) {
+        if (hasCompleted || phase == ChallengePhase.PREVIEW) return@LaunchedEffect
+        val plan = routePlan ?: return@LaunchedEffect
+        val current = userLocation ?: return@LaunchedEffect
+        val returnedToStart = plan.isRoundTrip &&
+            phase == ChallengePhase.ACTIVE_RETURN &&
+            totalDistanceWalked >= plan.outboundDistanceMeters * 0.65 &&
+            calculateDistance(current, plan.startPoint) <= 25f
 
-    LaunchedEffect(userLocation, targetLocation, totalDistanceWalked) {
-        val current = userLocation
-        val target = targetLocation
-        if (!reachedTarget && current != null && target != null) {
-            if (isUserAtTarget(current, target)) {
-                reachedTarget = true
-            }
-        }
-    }
+        if (rawProgress >= 1.0 || returnedToStart) {
+            hasCompleted = true
+            val caloriesBurned = ((3.5 * 3.5 * userWeightKg / 200.0) * (elapsed / 60.0).coerceAtLeast(1.0)).roundToInt()
+            val finalSteps = maxOf(selectedSteps, walkedSteps)
 
-    LaunchedEffect(progress) {
-        if (progress >= 1.0 && userLocation != null && targetLocation != null) {
-            val userWeightKg = udviewModel.userData.value?.weight ?: 0
-            val met = 3.5
-            val caloriesBurned = (met * 3.5 * userWeightKg / 200) * (totalDuration / 60)
-
-            val minutes = elapsed / 60
-            val seconds = elapsed % 60
-            val formattedDuration = String.format("%02d:%02d", minutes, seconds)
-
-            udviewModel.updateCaloriesBurned(caloriesBurned.toInt())
-            udviewModel.saveDailyStats(selectedSteps, caloriesBurned.toInt())
-
+            udviewModel.updateCaloriesBurned(caloriesBurned)
+            udviewModel.saveDailyStats(finalSteps, caloriesBurned)
             viewModel.stopTimer()
 
-            navController.navigate("finish/$selectedSteps/${caloriesBurned.toInt()}/$formattedDuration") {
-                popUpTo("challenge/$selectedSteps") { inclusive = true }
+            navController.navigate("finish/$finalSteps/$caloriesBurned/$formattedDuration") {
+                popUpTo("challenge/$selectedSteps/$isRoundTrip") { inclusive = true }
             }
         }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // 1. Top Dark Navigation Banner
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = NavBannerDark,
+                shadowElevation = 8.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                ) {
+                    if (phase == ChallengePhase.PREVIEW) {
+                        // Preview Mode Header
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { navController.popBackStack() }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Geri",
+                                    tint = Color.White
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "ROTA ÖNİZLEME",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = EmeraldBright
+                                )
+                                Text(
+                                    text = introCaption,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = "%,d adım".format(selectedSteps),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        // Active Navigation Header (Apple Maps style)
+                        val isReturning = phase == ChallengePhase.ACTIVE_RETURN
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isReturning) EmeraldPrimary.copy(alpha = 0.25f)
+                                        else Color.White.copy(alpha = 0.1f)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isReturning) Icons.Default.Home else Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    tint = if (isReturning) EmeraldBright else Color.White,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(14.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (remainingMeters >= 1000) {
+                                            "%.2f km".format(remainingMeters / 1000.0)
+                                        } else {
+                                            "$remainingMeters m"
+                                        },
+                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = Color.White
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (!isReturning) NavBlue else EmeraldPrimary
+                                    ) {
+                                        Text(
+                                            text = if (!isReturning) "Gidiş" else "Dönüş",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(2.dp))
+
+                                Text(
+                                    text = if (isReturning) {
+                                        "Başlangıç Noktasına Dön"
+                                    } else {
+                                        routePlan?.targetLabel ?: "Hedef Nokta"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    text = formattedDuration,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.28f))
+                        )
+                    }
+                }
+            }
+
+            // 2. Full-bleed 3D Vector MapLibre Map
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -305,191 +775,475 @@ fun ChallengeScreen(
             ) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
-                    factory = { mapView },
-                    update = { map ->
-                        map.overlays.clear()
-
-                        // Draw active route leg
-                        val activePoints = if (!reachedTarget) toTargetPoints else toStartPoints
-                        if (activePoints.isNotEmpty()) {
-                            val polyline = Polyline(map).apply {
-                                setPoints(activePoints)
-                                outlinePaint.color = if (!reachedTarget) {
-                                    Color(0xFFFF5252).copy(alpha = 0.9f).toArgb()
-                                } else {
-                                    Color(0xFF3F51B5).copy(alpha = 0.85f).toArgb()
-                                }
-                                outlinePaint.strokeWidth = 14f
-                            }
-                            map.overlays.add(polyline)
-                        }
-
-                        userLocation?.let { loc ->
-                            val marker = Marker(map).apply {
-                                position = loc
-                                title = "Senin Konumun"
-                                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                                userIcon?.let { icon = it }
-                            }
-                            map.overlays.add(marker)
-                        }
-
-                        targetLocation?.let { loc ->
-                            val marker = Marker(map).apply {
-                                position = loc
-                                title = "Hedef"
-                                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                                targetIcon?.let { icon = it }
-                            }
-                            map.overlays.add(marker)
-                        }
-
-                        map.invalidate()
-                    }
+                    factory = { mapView }
                 )
+
+                // Floating Right Circular Action Buttons (only during active navigation)
+                if (phase != ChallengePhase.PREVIEW) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 16.dp, end = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SmallFloatingActionButton(
+                            onClick = { is3dFollowMode = !is3dFollowMode },
+                            shape = CircleShape,
+                            containerColor = Color.White,
+                            contentColor = NavBlue,
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocationOn,
+                                contentDescription = if (is3dFollowMode) "Genel Bakış" else "3D Navigasyon"
+                            )
+                        }
+
+                        if (isRoundTrip && phase == ChallengePhase.ACTIVE_OUTBOUND) {
+                            SmallFloatingActionButton(
+                                onClick = { viewModel.startReturnToStart(userLocation) },
+                                shape = CircleShape,
+                                containerColor = Color.White,
+                                contentColor = EmeraldPrimary,
+                                modifier = Modifier.size(46.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Home,
+                                    contentDescription = "Başlangıca Dön"
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Floating Preview Decision Card (slides in after intro animation finishes)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = phase == ChallengePhase.PREVIEW && routePlan != null && introReadyForDecision,
+                    enter = fadeIn(tween(350)) + slideInVertically(initialOffsetY = { it / 2 }),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                ) {
+                    val plan = routePlan
+                    if (plan != null) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 6.dp,
+                            shadowElevation = 12.dp
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Column {
+                                    Text(
+                                        text = plan.targetLabel,
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        if (plan.isRoundTrip) {
+                                            RouteLegendChip(
+                                                color = NavBlue,
+                                                text = "Gidiş %.1f km".format(plan.outboundDistanceMeters / 1000.0)
+                                            )
+                                            RouteLegendChip(
+                                                color = EmeraldPrimary,
+                                                text = "Dönüş %.1f km".format(plan.returnDistanceMeters / 1000.0)
+                                            )
+                                        } else {
+                                            RouteLegendChip(
+                                                color = NavBlue,
+                                                text = "Tek Yön %.1f km".format(plan.outboundDistanceMeters / 1000.0)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    CompactNavMetric("%.2f".format(totalDistance / 1000.0), "toplam km")
+                                    CompactNavMetric("$estimatedMinutes", "tahmini dk")
+                                    CompactNavMetric("$estimatedCalories", "tahmini kcal")
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            userLocation?.let { loc ->
+                                                viewModel.rerollRoute(loc, selectedSteps, userHeightCm, isRoundTrip)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(50.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Yeni Rota",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            is3dFollowMode = true
+                                            viewModel.acceptRoute()
+                                        },
+                                        modifier = Modifier
+                                            .weight(1.25f)
+                                            .height(50.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = NavBlue)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Rotayı Kabul Et",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentHeight(),
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(10.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .padding(20.dp)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+            // 3. Minimal Compact Bottom Bar (only during ACTIVE navigation)
+            if (phase != ChallengePhase.PREVIEW) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 12.dp
                 ) {
-                    Text("Mesafe: $distanceText", style = MaterialTheme.typography.titleMedium)
-                    Text("Tahmini Süre: $durationText", style = MaterialTheme.typography.titleMedium)
-                    Text("Yaklaşık Kalori: $caloriesText", style = MaterialTheme.typography.titleMedium)
-
-                    val minutes = elapsed / 60
-                    val seconds = elapsed % 60
-                    val formattedDuration = String.format("%02d:%02d", minutes, seconds)
-
-                    Text(
-                        "Geçen Süre: $formattedDuration",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-
-                    LinearProgressIndicator(
-                        progress = { progress.toFloat() },
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(12.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-
-                    Text(
-                        "${(progress * 100).toInt()}% tamamlandı",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-
-                    Button(
-                        onClick = { totalDistanceWalked = totalDistance.toDouble() },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
+                            .navigationBarsPadding()
                     ) {
-                        Text(
-                            "Test",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        LinearProgressIndicator(
+                            progress = { animatedProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp),
+                            color = if (phase == ChallengePhase.ACTIVE_RETURN) EmeraldPrimary else NavBlue,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
-                    }
 
-                    Button(
-                        onClick = { viewModel.togglePause() },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Text(
-                            if (isPaused) "Devam Et" else "Durdur",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
-                    }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            CompactNavMetric(
+                                value = "%,d".format(walkedSteps),
+                                label = "/ %,d adım".format(selectedSteps)
+                            )
+                            CompactNavMetric(value = "$estimatedMinutes", label = "dk")
+                            CompactNavMetric(value = "%.1f".format(totalDistance / 1000.0), label = "km")
+                            CompactNavMetric(value = "$estimatedCalories", label = "kcal")
 
-                    Button(
-                        onClick = {
-                            val userWeightKg = udviewModel.userData.value?.weight ?: 0
-                            val met = 3.5
-                            val caloriesBurned = (met * 3.5 * userWeightKg / 200) * (elapsed / 60.0)
-                            val stepLength = 0.70
-                            val currentSteps = (totalDistanceWalked / stepLength).toInt()
-
-                            udviewModel.updateCaloriesBurned(caloriesBurned.toInt())
-                            udviewModel.saveDailyStats(currentSteps, caloriesBurned.toInt())
-                            viewModel.stopTimer()
-
-                            navController.navigate("incomplete/$currentSteps/${caloriesBurned.toInt()}/$formattedDuration") {
-                                popUpTo("challenge/$selectedSteps") { inclusive = true }
+                            IconButton(
+                                onClick = { controlsExpanded = !controlsExpanded },
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Icon(
+                                    imageVector = if (controlsExpanded) {
+                                        Icons.Default.KeyboardArrowDown
+                                    } else {
+                                        Icons.Default.KeyboardArrowUp
+                                    },
+                                    contentDescription = "Kontroller",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
-                    ) {
-                        Text(
-                            "Challenge'ı Bitir",
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                        )
+                        }
+
+                        AnimatedVisibility(visible = controlsExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (isRoundTrip && phase == ChallengePhase.ACTIVE_OUTBOUND) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            controlsExpanded = false
+                                            viewModel.startReturnToStart(userLocation)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(46.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.5.dp, EmeraldPrimary)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Home,
+                                            contentDescription = null,
+                                            tint = EmeraldPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Başlangıç Noktasına Dönüş Rotası Çiz",
+                                            color = EmeraldPrimary,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.togglePause() },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.5.dp, NavBlue)
+                                    ) {
+                                        Text(
+                                            text = if (isPaused) "Devam Et" else "Duraklat",
+                                            color = NavBlue,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+
+                                    Button(
+                                        onClick = { showFinishDialog = true },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = CoralSecondary)
+                                    ) {
+                                        Text(
+                                            text = "Bitir",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
 
-        if (isRouteLoading || (userLocation != null && targetLocation == null)) {
+        // Loading / Error Overlay
+        if (isRouteLoading || (routePlan == null && routeError == null)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.6f)),
+                    .background(Color.Black.copy(alpha = 0.45f)),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Color.White)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text("En uygun rota bulunuyor...", color = Color.White, fontSize = 18.sp)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.padding(32.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(color = NavBlue)
+                        Text(
+                            text = if (userLocation == null) {
+                                "GPS konumun alınıyor..."
+                            } else {
+                                "Gidiş-dönüş rotan hazırlanıyor..."
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        } else if (routeError != null && routePlan == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.padding(28.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = routeError.orEmpty(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            OutlinedButton(onClick = { navController.popBackStack() }) {
+                                Text("Geri Dön")
+                            }
+                            Button(
+                                onClick = {
+                                    userLocation?.let { viewModel.rerollRoute(it, selectedSteps, userHeightCm, isRoundTrip) }
+                                }
+                            ) {
+                                Text("Tekrar Dene")
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+
+    if (showFinishDialog) {
+        AlertDialog(
+            onDismissRequest = { showFinishDialog = false },
+            title = { Text("Challenge'ı Bitir?") },
+            text = {
+                Text("Şu ana kadar %,d adım yürüdün. Yürüyüşü şimdi bitirip istatistiklerini kaydetmek istiyor musun?".format(walkedSteps))
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showFinishDialog = false
+                        val caloriesBurned = ((3.5 * 3.5 * userWeightKg / 200.0) * (elapsed / 60.0)).roundToInt()
+                        udviewModel.updateCaloriesBurned(caloriesBurned)
+                        udviewModel.saveDailyStats(walkedSteps, caloriesBurned)
+                        viewModel.stopTimer()
+                        navController.navigate("incomplete/$walkedSteps/$caloriesBurned/$formattedDuration") {
+                            popUpTo("challenge/$selectedSteps/$isRoundTrip") { inclusive = true }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CoralSecondary)
+                ) {
+                    Text("Evet, Bitir")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFinishDialog = false }) {
+                    Text("Devam Et")
+                }
+            }
+        )
+    }
 }
 
-fun generateRandomLocation(center: GeoPoint, selectedSteps: Int): GeoPoint {
-    val stepLength = 0.70 // Average step length (meters)
-    val totalDistance = selectedSteps * stepLength // Round trip
-    val oneWayDistance = totalDistance / 2.0
-
-    val minRadius = oneWayDistance * 0.75
-    val maxRadius = oneWayDistance * 0.9
-
-    val random = java.util.Random()
-    val radiusInDegreesMin = minRadius / 111000f
-    val radiusInDegreesMax = maxRadius / 111000f
-
-    val u = random.nextDouble()
-    val v = random.nextDouble()
-    val radiusInDegrees = radiusInDegreesMin + (radiusInDegreesMax - radiusInDegreesMin) * u
-
-    val t = 2 * Math.PI * v
-    val x = radiusInDegrees * cos(t)
-    val y = radiusInDegrees * sin(t)
-
-    val newLat = center.latitude + y
-    val newLng = center.longitude + x / cos(Math.toRadians(center.latitude))
-
-    return GeoPoint(newLat, newLng)
+@Composable
+private fun RouteLegendChip(color: Color, text: String) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = color.copy(alpha = 0.14f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = color
+            )
+        }
+    }
 }
 
-fun calculateBearing(start: GeoPoint, end: GeoPoint): Float {
+@Composable
+private fun CompactNavMetric(
+    value: String,
+    label: String
+) {
+    Column(horizontalAlignment = Alignment.Start) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = FontWeight.ExtraBold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun slicePolyline(points: List<LatLng>, progress: Float): List<LatLng> {
+    if (points.size < 2 || progress <= 0.01f) return emptyList()
+    if (progress >= 0.999f) return points
+    val count = (points.size * progress).roundToInt().coerceIn(2, points.size)
+    return points.subList(0, count)
+}
+
+private fun pointsToFeatureCollection(points: List<LatLng>): FeatureCollection {
+    return if (points.size >= 2) {
+        FeatureCollection.fromFeature(
+            Feature.fromGeometry(
+                LineString.fromLngLats(points.map { Point.fromLngLat(it.longitude, it.latitude) })
+            )
+        )
+    } else {
+        FeatureCollection.fromFeatures(emptyArray())
+    }
+}
+
+fun calculateDistance(start: LatLng, end: LatLng): Float {
+    val results = FloatArray(1)
+    Location.distanceBetween(start.latitude, start.longitude, end.latitude, end.longitude, results)
+    return results[0]
+}
+
+fun calculateBearing(start: LatLng, end: LatLng): Float {
     val lat1 = Math.toRadians(start.latitude)
     val lon1 = Math.toRadians(start.longitude)
     val lat2 = Math.toRadians(end.latitude)
@@ -498,60 +1252,5 @@ fun calculateBearing(start: GeoPoint, end: GeoPoint): Float {
     val dLon = lon2 - lon1
     val y = sin(dLon) * cos(lat2)
     val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
-
-    val bearing = Math.toDegrees(atan2(y, x)).toFloat()
-    return (bearing + 360) % 360
-}
-
-suspend fun generateValidTargetLocation(center: GeoPoint, radiusMeters: Int): GeoPoint {
-    var target: GeoPoint
-    do {
-        target = generateRandomLocation(center, radiusMeters)
-    } while (!isRoadNearby(target.latitude, target.longitude))
-    return target
-}
-
-fun isUserAtTarget(userLoc: GeoPoint, targetLoc: GeoPoint): Boolean {
-    val distance = calculateDistance(userLoc, targetLoc)
-    return distance < 10
-}
-
-fun calculateDistance(start: GeoPoint, end: GeoPoint): Float {
-    val results = FloatArray(1)
-    Location.distanceBetween(start.latitude, start.longitude, end.latitude, end.longitude, results)
-    return results[0]
-}
-
-suspend fun generateValidTarget(
-    userLocation: GeoPoint,
-    selectedSteps: Int,
-    maxAttempts: Int = 5
-): GeoPoint? {
-    val targetDistance = selectedSteps * 0.7 // meters
-    val tolerance = targetDistance * 0.1      // 10% tolerance
-
-    repeat(maxAttempts) {
-        val randomLoc = generateRandomLocation(userLocation, selectedSteps)
-        val toTarget = OsrmClient.fetchWalkingRoute(userLocation, randomLoc)
-        val toStart = OsrmClient.fetchWalkingRoute(randomLoc, userLocation)
-        val totalDistance = (toTarget?.distanceMeters ?: 0) + (toStart?.distanceMeters ?: 0)
-
-        if (totalDistance > 0 && abs(totalDistance - targetDistance) <= tolerance) {
-            return randomLoc
-        }
-    }
-
-    return generateRandomLocation(userLocation, selectedSteps)
-}
-
-fun Context.scaledDrawableFromRes(resId: Int, sizePx: Int = 96): Drawable? {
-    val bitmap = BitmapFactory.decodeResource(resources, resId) ?: return null
-    val scaled = Bitmap.createScaledBitmap(bitmap, sizePx, sizePx, true)
-    return BitmapDrawable(resources, scaled)
-}
-
-fun offsetTarget(geoPoint: GeoPoint): GeoPoint {
-    val offsetLat = geoPoint.latitude + (0.0009 - Math.random() * 0.0004)
-    val offsetLng = geoPoint.longitude + (0.0009 - Math.random() * 0.0004)
-    return GeoPoint(offsetLat, offsetLng)
+    return ((Math.toDegrees(atan2(y, x)).toFloat()) + 360f) % 360f
 }

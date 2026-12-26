@@ -2,81 +2,70 @@ package com.example.walk2lose
 
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.BottomAppBar
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-
-import androidx.compose.material3.FabPosition
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-
 import androidx.compose.material3.MaterialTheme
-
-import androidx.compose.material3.Scaffold
-
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
-
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.max
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.rememberNavController
+import com.example.walk2lose.ui.theme.CoralSecondary
+import com.example.walk2lose.ui.theme.EmeraldBright
+import com.example.walk2lose.ui.theme.EmeraldPrimary
+import com.example.walk2lose.ui.theme.IndigoTertiary
+import kotlin.math.roundToInt
 
 @RequiresApi(Build.VERSION_CODES.O)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     navController: NavHostController,
@@ -86,267 +75,477 @@ fun MainScreen(
 
     val userData by viewModel.userData.collectAsState()
     val dailyCalories by viewModel.getTodayCaloriesFlow().collectAsState()
+    val dailySteps by viewModel.getTodayStepsFlow().collectAsState()
+    var customSteps by remember { mutableFloatStateOf(5000f) }
+    var pendingSelectedSteps by remember { mutableStateOf<Int?>(null) }
 
-    Scaffold(
-        floatingActionButton = {
-            FloatingActionButton(
+    val userWeight = (userData?.weight ?: 70).coerceAtLeast(40)
+    val userHeight = userData?.height ?: 170
+    val strideMeters = if (userHeight in 120..230) (userHeight * 0.414) / 100.0 else 0.72
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        // Top Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "Walk2Lose",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = if (!userData?.firstName.isNullOrBlank()) {
+                        "Merhaba, ${userData?.firstName}"
+                    } else {
+                        "Yürümeye Hazır mısın?"
+                    },
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
+
+            Surface(
                 onClick = { navController.navigate("profile") },
-                containerColor = MaterialTheme.colorScheme.primary
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(48.dp)
             ) {
-                Icon(Icons.Default.Person, contentDescription = "Profili Düzenle")
+                Box(contentAlignment = Alignment.Center) {
+                    val initials = buildString {
+                        userData?.firstName?.firstOrNull()?.let { append(it.uppercaseChar()) }
+                        userData?.lastName?.firstOrNull()?.let { append(it.uppercaseChar()) }
+                    }
+                    if (initials.isNotEmpty()) {
+                        Text(
+                            text = initials,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = "Profil",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
             }
         }
-    ) { innerPadding ->
 
-        // Arka plan görseli
-        /*Image(
-            painter = painterResource(id = R.drawable.emoji_wallpaper),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )*/
-
-        AnimatedBackground()
-
-        BoxWithConstraints(
+        // Today's Hero Summary Card
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(EmeraldPrimary, EmeraldBright)
+                    )
+                )
+                .padding(20.dp)
         ) {
-            val screenHeight = maxHeight
-            val topSpacer = screenHeight * 0.1f
-            val betweenHeaderAndStats = screenHeight * 0.04f
-            val betweenStatsAndButtons = screenHeight * 0.08f
-            val betweenButtons = screenHeight * 0.04f
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(
+                    text = "Bugünkü Özet",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
 
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.Top
-            ) {
-                Spacer(modifier = Modifier.height(topSpacer))
-
-                // 🔹 Header + Stats (tamamen opak kart)
-                Card(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondary
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    elevation = CardDefaults.cardElevation(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    HeroMetric(
+                        label = "Adım",
+                        value = "%,d".format(dailySteps),
+                        modifier = Modifier.weight(1f)
+                    )
+                    HeroMetric(
+                        label = "Kalori",
+                        value = "$dailyCalories kcal",
+                        modifier = Modifier.weight(1f)
+                    )
+                    HeroMetric(
+                        label = "Kilo",
+                        value = if ((userData?.weight ?: 0) > 0) "${userData?.weight} kg" else "--",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Preset Challenges Section
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = "Hızlı Challenge Seç",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            ChallengePresetCard(
+                title = "3.000 Adım",
+                subtitle = "Hızlı Isınma Turu",
+                steps = 3000,
+                strideMeters = strideMeters,
+                weightKg = userWeight,
+                accentColor = EmeraldPrimary,
+                imageRes = R.drawable.ic_oneshoe,
+                onClick = { pendingSelectedSteps = 3000 }
+            )
+
+            ChallengePresetCard(
+                title = "6.000 Adım",
+                subtitle = "Günlük Yağ Yakımı",
+                steps = 6000,
+                strideMeters = strideMeters,
+                weightKg = userWeight,
+                accentColor = CoralSecondary,
+                imageRes = R.drawable.ic_duoshoe,
+                onClick = { pendingSelectedSteps = 6000 }
+            )
+
+            ChallengePresetCard(
+                title = "10.000 Adım",
+                subtitle = "Tam Gün Hedefi",
+                steps = 10000,
+                strideMeters = strideMeters,
+                weightKg = userWeight,
+                accentColor = IndigoTertiary,
+                imageRes = R.drawable.ic_tripleshoe,
+                onClick = { pendingSelectedSteps = 10000 }
+            )
+        }
+
+        // Custom Step Goal Card
+        val roundedCustomSteps = (customSteps / 500f).roundToInt() * 500
+        val customKm = (roundedCustomSteps * strideMeters) / 1000.0
+        val customMinutes = (customKm / 4.8 * 60).roundToInt()
+        val customKcal = ((3.5 * 3.5 * userWeight / 200.0) * customMinutes).roundToInt()
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Özel Hedef Belirle",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
                         Text(
-                            text = "Merhaba, ${userData?.firstName ?: "Kullanıcı"} 👋",
-                            style = MaterialTheme.typography.headlineLarge.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSecondary
-                            )
+                            text = "%,d adım".format(roundedCustomSteps),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = if (dailyCalories > 0)
-                                "Bugün $dailyCalories kcal yaktın🔥, devam et!💪"
-                            else
-                                "Bugün için bir challenge seç!💪",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondary
-                            )
-                        )
-
-                        Spacer(modifier = Modifier.height(betweenHeaderAndStats))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_weight),
-                                    contentDescription = "Kilo",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(50.dp)
-                                )
-                                Text(
-                                    "${userData?.weight ?: 0} KG",
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        color = MaterialTheme.colorScheme.onSecondary
-                                    ),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_fire),
-                                    contentDescription = "Kalori",
-                                    //tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(50.dp)
-                                )
-                                Text(
-                                    "$dailyCalories kcal",
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        color = MaterialTheme.colorScheme.onSecondary
-                                    ),
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(betweenStatsAndButtons))
+                Slider(
+                    value = customSteps,
+                    onValueChange = { customSteps = it },
+                    valueRange = 1000f..15000f,
+                    steps = 27,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
 
-                // 🔹 Challenge Butonları (tam renkli)
-                ChallengeRow(
-                    i =3,
-                    imageRes = R.drawable.ic_oneshoe,
-                    level = "3000 ADIM 🚶‍♂️‍➡️",
-                    backgroundColor = MaterialTheme.colorScheme.primary
-                ) { navController.navigate("challenge/3000") }
+                Text(
+                    text = "≈ %.1f km  •  ~%d dk  •  ~%d kcal".format(customKm, customMinutes, customKcal),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-                Spacer(modifier = Modifier.height(betweenButtons))
+                Button(
+                    onClick = { pendingSelectedSteps = roundedCustomSteps },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocationOn,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Rota Oluştur ve Başla",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+            }
+        }
 
-                ChallengeRow(
-                    i = 2,
-                    imageRes = R.drawable.ic_duoshoe,
-                    level = "6000 ADIM 💨",
-                    backgroundColor = MaterialTheme.colorScheme.primary
-                ) { navController.navigate("challenge/6000") }
+        Spacer(modifier = Modifier.height(8.dp))
+    }
 
-                Spacer(modifier = Modifier.height(betweenButtons))
+    // Route Type Picker Bottom Sheet (One-Way vs Round-Trip)
+    val chosenSteps = pendingSelectedSteps
+    if (chosenSteps != null) {
+        val totalKm = (chosenSteps * strideMeters) / 1000.0
+        val halfKm = totalKm / 2.0
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-                ChallengeRow(
-                    i=1,
-                    imageRes = R.drawable.ic_tripleshoe,
-                    level = "10000 ADIM 👟",
-                    backgroundColor = MaterialTheme.colorScheme.primary
-                ) { navController.navigate("challenge/10000") }
+        ModalBottomSheet(
+            onDismissRequest = { pendingSelectedSteps = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Column {
+                    Text(
+                        text = "%,d Adım — Rota Tipi Seç".format(chosenSteps),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Başlangıç noktasına dönmek mi istersin yoksa tek yönlü yeni bir hedefe mi yürümek istersin?",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                RouteTypeOptionCard(
+                    title = "Gidiş - Dönüş",
+                    description = "≈ %.1f km gidiş + %.1f km farklı sokaktan başlangıca dönüş döngüsü".format(halfKm, halfKm),
+                    badge = "Döngü",
+                    accentColor = EmeraldPrimary,
+                    icon = Icons.Default.Refresh,
+                    onClick = {
+                        pendingSelectedSteps = null
+                        navController.navigate("challenge/$chosenSteps/true")
+                    }
+                )
+
+                RouteTypeOptionCard(
+                    title = "Tek Yön",
+                    description = "≈ %.1f km boyunca doğrudan yeni bir hedef noktasına yürüyüş".format(totalKm),
+                    badge = "Keşif",
+                    accentColor = Color(0xFF007AFF),
+                    icon = Icons.AutoMirrored.Filled.ArrowForward,
+                    onClick = {
+                        pendingSelectedSteps = null
+                        navController.navigate("challenge/$chosenSteps/false")
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun ChallengeRow(
-    i: Int,
-    imageRes: Int,
-    level: String,
-    backgroundColor: Color,
-    onClick: () -> Unit,
+private fun RouteTypeOptionCard(
+    title: String,
+    description: String,
+    badge: String,
+    accentColor: Color,
+    icon: ImageVector,
+    onClick: () -> Unit
 ) {
-    BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth()
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.2.dp, accentColor.copy(alpha = 0.35f))
     ) {
-        val screenWidth = maxWidth
-        val rowPadding = screenWidth * (i * 0.12f) // 🔹 oranlı padding
-        val iconSize = screenWidth * 0.15f         // 🔹 ikon boyutu oranlı
-        val textSize = screenWidth.value * 0.045f  // 🔹 text boyutu oranlı
-
         Row(
-            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(end = rowPadding)
-                .clip(RoundedCornerShape(12.dp))
-                .background(backgroundColor)
-                .clickable(onClick = onClick)
-                .padding(vertical = 12.dp, horizontal = 16.dp)
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Image(
-                painter = painterResource(id = imageRes),
-                contentDescription = null,
-                modifier = Modifier.size(iconSize)
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-            Text(
-                text = level,
-                color = MaterialTheme.colorScheme.onSecondary,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = textSize.sp,
-                    fontWeight = FontWeight.Bold
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accentColor.copy(alpha = 0.15f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accentColor,
+                    modifier = Modifier.size(24.dp)
                 )
-            )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = accentColor.copy(alpha = 0.15f)
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = accentColor,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
 
-
 @Composable
-fun WeightAndCalorieRow(
-    currentWeight: Int,
-
-    dailyCalories: Int
+private fun HeroMetric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        WeightInfo(label = "Mevcut Kilo", value = "$currentWeight KG", icon = R.drawable.ic_weight)
-
-        DailyCalorieSection(calorie = dailyCalories)
-
-
+    Column(modifier = modifier) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+            color = Color.White
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.8f)
+        )
     }
 }
 
 @Composable
-fun WeightInfo(label: String, value: String, icon: Int) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(painter = painterResource(id = icon), contentDescription = label, modifier = Modifier.size(40.dp))
-        Text(text = label, style = MaterialTheme.typography.bodyMedium)
-        Text(text = value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-    }
-}
+private fun ChallengePresetCard(
+    title: String,
+    subtitle: String,
+    steps: Int,
+    strideMeters: Double,
+    weightKg: Int,
+    accentColor: Color,
+    imageRes: Int,
+    onClick: () -> Unit
+) {
+    val estKm = (steps * strideMeters) / 1000.0
+    val estMinutes = (estKm / 4.8 * 60).roundToInt()
+    val estKcal = ((3.5 * 3.5 * weightKg / 200.0) * estMinutes).roundToInt()
 
-@Composable
-fun DailyCalorieSection(calorie: Int) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(painter = painterResource(id = R.drawable.ic_fire), contentDescription = "Kalori", tint = Color.Red, modifier = Modifier.size(40.dp))
-        Text(text = "Yakılan Kalori", style = MaterialTheme.typography.bodyMedium)
-        Text(text = "$calorie kcal", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-fun AnimatedBackground() {
-    val infiniteTransition = rememberInfiniteTransition(label = "")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(90000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ), label = ""
-    )
-
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 2f,
-        targetValue = 2.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(15000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ), label = ""
-    )
-
-    Image(
-        painter = painterResource(R.drawable.emoji_wallpaper2),
-        contentDescription = null,
+    Surface(
         modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                rotationZ = rotation
-                scaleX = scale
-                scaleY = scale
-            },
-        contentScale = ContentScale.Crop
-    )
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(accentColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    painter = painterResource(id = imageRes),
+                    contentDescription = null,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accentColor
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "≈ %.1f km • ~%d dk • ~%d kcal".format(estKm, estMinutes, estKcal),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(accentColor.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = "Başla",
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
 }
-
-

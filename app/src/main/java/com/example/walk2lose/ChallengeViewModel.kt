@@ -1,7 +1,5 @@
 package com.example.walk2lose
 
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -11,35 +9,118 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.osmdroid.util.GeoPoint
+import org.maplibre.android.geometry.LatLng
+
+enum class ChallengePhase {
+    PREVIEW,
+    ACTIVE_OUTBOUND,
+    ACTIVE_RETURN
+}
 
 class ChallengeViewModel : ViewModel() {
-    private val _targetLocation = MutableStateFlow<GeoPoint?>(null)
-    val targetLocation: StateFlow<GeoPoint?> = _targetLocation.asStateFlow()
+    private val _routePlan = MutableStateFlow<ChallengeRoutePlan?>(null)
+    val routePlan: StateFlow<ChallengeRoutePlan?> = _routePlan.asStateFlow()
 
-    private val _isLoading = mutableStateOf(false)
-    val isLoading: State<Boolean> = _isLoading
+    private val _phase = MutableStateFlow(ChallengePhase.PREVIEW)
+    val phase: StateFlow<ChallengePhase> = _phase.asStateFlow()
+
+    private val _isRouteLoading = MutableStateFlow(false)
+    val isRouteLoading: StateFlow<Boolean> = _isRouteLoading.asStateFlow()
+
+    private val _routeError = MutableStateFlow<String?>(null)
+    val routeError: StateFlow<String?> = _routeError.asStateFlow()
 
     private val _elapsedTime = MutableStateFlow(0)
-    val elapsedTime: StateFlow<Int> = _elapsedTime
+    val elapsedTime: StateFlow<Int> = _elapsedTime.asStateFlow()
 
-    private var job: Job? = null
+    private val _isPaused = MutableStateFlow(false)
+    val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
 
-    fun setLoading(loading: Boolean) {
-        _isLoading.value = loading
-    }
-
-    fun setTargetLocation(location: GeoPoint) {
-        _targetLocation.value = location
-    }
-
+    private var timerJob: Job? = null
+    private var routeJob: Job? = null
     private var started = false
+
+    fun generateRoute(
+        origin: LatLng,
+        selectedSteps: Int,
+        heightCm: Int,
+        isRoundTrip: Boolean = true
+    ) {
+        if (routeJob?.isActive == true) return
+        val strideMeters = if (heightCm in 120..230) (heightCm * 0.414) / 100.0 else 0.72
+        routeJob = viewModelScope.launch {
+            _isRouteLoading.value = true
+            _routeError.value = null
+            _phase.value = ChallengePhase.PREVIEW
+            stopTimer()
+            _elapsedTime.value = 0
+            try {
+                val plan = OsrmClient.generateWalkableChallenge(
+                    origin = origin,
+                    targetSteps = selectedSteps,
+                    strideMeters = strideMeters,
+                    isRoundTrip = isRoundTrip
+                )
+                if (plan != null) {
+                    _routePlan.value = plan
+                } else {
+                    _routeError.value = "Yürünebilir rota bulunamadı. Tekrar deneyin."
+                }
+            } catch (_: Exception) {
+                _routeError.value = "Rota alınırken bağlantı hatası oluştu."
+            } finally {
+                _isRouteLoading.value = false
+            }
+        }
+    }
+
+    fun rerollRoute(
+        origin: LatLng,
+        selectedSteps: Int,
+        heightCm: Int,
+        isRoundTrip: Boolean = true
+    ) {
+        routeJob?.cancel()
+        _routePlan.value = null
+        resetTimer()
+        _phase.value = ChallengePhase.PREVIEW
+        generateRoute(origin, selectedSteps, heightCm, isRoundTrip)
+    }
+
+    fun acceptRoute() {
+        if (_routePlan.value == null) return
+        _phase.value = ChallengePhase.ACTIVE_OUTBOUND
+        _isPaused.value = false
+        startTimer()
+    }
+
+    /**
+     * Switches to the return-to-starting-point leg. If the user is turning back early
+     * from a different spot, recalculates a fresh walking route from currentPos to startPoint.
+     */
+    fun startReturnToStart(currentPos: LatLng? = null) {
+        val currentPlan = _routePlan.value ?: return
+        _phase.value = ChallengePhase.ACTIVE_RETURN
+        if (currentPos != null) {
+            viewModelScope.launch {
+                val freshReturn = runCatching {
+                    OsrmClient.fetchWalkingRoute(currentPos, currentPlan.startPoint)
+                }.getOrNull()
+                if (freshReturn != null && freshReturn.points.size >= 2) {
+                    _routePlan.value = currentPlan.copy(
+                        returnPoints = freshReturn.points,
+                        returnDistanceMeters = freshReturn.distanceMeters
+                    )
+                }
+            }
+        }
+    }
 
     fun startTimer() {
         if (started) return
         started = true
-        job?.cancel()
-        job = viewModelScope.launch {
+        timerJob?.cancel()
+        timerJob = viewModelScope.launch {
             while (isActive) {
                 delay(1000L)
                 if (!_isPaused.value) {
@@ -50,22 +131,23 @@ class ChallengeViewModel : ViewModel() {
     }
 
     fun stopTimer() {
-        job?.cancel()
+        timerJob?.cancel()
         started = false
     }
 
     fun resetTimer() {
+        stopTimer()
         _elapsedTime.value = 0
+        _isPaused.value = false
     }
-
-    private val _isPaused = MutableStateFlow(false)
-    val isPaused: StateFlow<Boolean> = _isPaused
 
     fun togglePause() {
         _isPaused.value = !_isPaused.value
     }
 
-    fun setPause(value: Boolean) {
-        _isPaused.value = value
+    override fun onCleared() {
+        super.onCleared()
+        timerJob?.cancel()
+        routeJob?.cancel()
     }
 }

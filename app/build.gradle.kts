@@ -47,8 +47,8 @@ kotlin {
 dependencies {
     implementation(libs.androidx.navigation.compose)
 
-    // OpenStreetMap
-    implementation(libs.osmdroid.android)
+    // OpenStreetMap Vector Maps (MapLibre + OpenFreeMap)
+    implementation(libs.maplibre.android)
 
     // Location & WorkManager
     implementation(libs.play.services.location)
