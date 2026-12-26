@@ -26,6 +26,9 @@ class SocialViewModel : ViewModel() {
     private val _duels = MutableStateFlow<List<DuelChallenge>>(emptyList())
     val duels: StateFlow<List<DuelChallenge>> = _duels.asStateFlow()
 
+    private val _friendships = MutableStateFlow<List<Friendship>>(emptyList())
+    val friendships: StateFlow<List<Friendship>> = _friendships.asStateFlow()
+
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
 
@@ -53,6 +56,7 @@ class SocialViewModel : ViewModel() {
     private var walkersListener: ListenerRegistration? = null
     private var createdDuelsListener: ListenerRegistration? = null
     private var invitedDuelsListener: ListenerRegistration? = null
+    private var friendshipsListener: ListenerRegistration? = null
     private var messagesListener: ListenerRegistration? = null
     private var duelChatListener: ListenerRegistration? = null
     private var activeDuelListener: ListenerRegistration? = null
@@ -160,6 +164,20 @@ class SocialViewModel : ViewModel() {
                     mergeParticipantDuels()
                 }
         }
+
+        if (friendshipsListener == null) {
+            friendshipsListener = firestore.collection("friendships")
+                .whereArrayContains("userIds", uid)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.e("SocialVM", "Friendships listener error", error)
+                        return@addSnapshotListener
+                    }
+                    _friendships.value = snapshot?.documents?.mapNotNull { doc ->
+                        doc.toObject(Friendship::class.java)?.copy(id = doc.id)
+                    }?.sortedByDescending { it.updatedAtMillis }.orEmpty()
+                }
+        }
     }
 
     fun startChatListener(roomId: String) {
@@ -242,6 +260,8 @@ class SocialViewModel : ViewModel() {
         createdDuelsListener = null
         invitedDuelsListener?.remove()
         invitedDuelsListener = null
+        friendshipsListener?.remove()
+        friendshipsListener = null
         messagesListener?.remove()
         messagesListener = null
         duelChatListener?.remove()
@@ -258,6 +278,7 @@ class SocialViewModel : ViewModel() {
         _posts.value = emptyList()
         _walkers.value = emptyList()
         _duels.value = emptyList()
+        _friendships.value = emptyList()
         _messages.value = emptyList()
         _duelChatMessages.value = emptyList()
         _activeDuel.value = null
@@ -350,6 +371,98 @@ class SocialViewModel : ViewModel() {
             .update("likedBy", update)
             .addOnFailureListener { e ->
                 Log.e("SocialVM", "Error toggling like", e)
+            }
+    }
+
+    fun sendFriendRequest(
+        target: PublicProfile,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val uid = auth.currentUser?.uid ?: run {
+            onResult(false, "Oturum bulunamadı.")
+            return
+        }
+        if (target.uid.isBlank() || target.uid == uid) {
+            onResult(false, "Geçersiz kullanıcı.")
+            return
+        }
+
+        val pairId = buildFriendshipId(uid, target.uid)
+        val existing = _friendships.value.find { it.id == pairId }
+        if (existing != null) {
+            when {
+                existing.status == "accepted" -> {
+                    onResult(true, "Zaten arkadaşsınız.")
+                    return
+                }
+                existing.status == "pending" && existing.addresseeUid == uid -> {
+                    acceptFriendRequest(existing.id) { ok ->
+                        onResult(ok, if (ok) "Arkadaşlık isteği kabul edildi!" else "İşlem başarısız.")
+                    }
+                    return
+                }
+                existing.status == "pending" && existing.requesterUid == uid -> {
+                    onResult(true, "İstek zaten gönderildi.")
+                    return
+                }
+            }
+        }
+
+        resolveMyIdentity { displayName, _, _ ->
+            val now = System.currentTimeMillis()
+            val sortedIds = listOf(uid, target.uid).sorted()
+            val map = hashMapOf(
+                "id" to pairId,
+                "userIds" to sortedIds,
+                "requesterUid" to uid,
+                "requesterName" to displayName.take(80),
+                "addresseeUid" to target.uid,
+                "addresseeName" to target.displayName.ifBlank { "Yürüyüşçü" }.take(80),
+                "status" to "pending",
+                "createdAtMillis" to now,
+                "updatedAtMillis" to now
+            )
+            firestore.collection("friendships").document(pairId)
+                .set(map)
+                .addOnSuccessListener {
+                    onResult(true, "${target.displayName.ifBlank { "Kullanıcı" }} kişisine arkadaşlık isteği gönderildi!")
+                }
+                .addOnFailureListener { e ->
+                    Log.e("SocialVM", "Error sending friend request", e)
+                    onResult(false, "Arkadaşlık isteği gönderilemedi.")
+                }
+        }
+    }
+
+    fun acceptFriendRequest(friendshipId: String, onDone: (Boolean) -> Unit = {}) {
+        if (auth.currentUser == null || friendshipId.isBlank()) {
+            onDone(false)
+            return
+        }
+        val updates = mapOf(
+            "status" to "accepted",
+            "updatedAtMillis" to System.currentTimeMillis()
+        )
+        firestore.collection("friendships").document(friendshipId)
+            .update(updates)
+            .addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { e ->
+                Log.e("SocialVM", "Error accepting friend request", e)
+                onDone(false)
+            }
+    }
+
+    fun declineOrCancelOrRemoveFriend(friendshipId: String, onDone: (Boolean) -> Unit = {}) {
+        if (auth.currentUser == null || friendshipId.isBlank()) {
+            onDone(false)
+            return
+        }
+        firestore.collection("friendships").document(friendshipId)
+            .delete()
+            .addOnSuccessListener { onDone(true) }
+            .addOnFailureListener { e ->
+                Log.e("SocialVM", "Error deleting friendship", e)
+                onDone(false)
             }
     }
 

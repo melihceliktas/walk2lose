@@ -82,15 +82,22 @@ fun AppNavigation() {
     val socialViewModel: SocialViewModel = viewModel()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showTopLevelNav = currentRoute in bottomTabs.map { it.route }
+    val matchesTab: (String) -> Boolean = { tabRoute ->
+        currentRoute == tabRoute || (tabRoute == "social" && currentRoute == "social?tab={tab}")
+    }
+    val showTopLevelNav = bottomTabs.any { matchesTab(it.route) }
     val windowInfo = rememberAdaptiveWindowInfo()
     val showRail = showTopLevelNav && windowInfo.useNavigationRail
     val showBottomBar = showTopLevelNav && !windowInfo.useNavigationRail
 
     val duels by socialViewModel.duels.collectAsState()
+    val friendships by socialViewModel.friendships.collectAsState()
     val myUid = socialViewModel.currentUid.orEmpty()
     val incomingOfferCount = remember(duels, myUid) {
         if (myUid.isBlank()) 0 else duels.count { it.status == "pending" && it.opponentUid == myUid }
+    }
+    val incomingFriendReqCount = remember(friendships, myUid) {
+        if (myUid.isBlank()) 0 else friendships.count { it.status == "pending" && it.addresseeUid == myUid }
     }
 
     LaunchedEffect(currentRoute) {
@@ -100,7 +107,7 @@ fun AppNavigation() {
     }
 
     val onSelectTab: (String) -> Unit = { route ->
-        if (currentRoute != route) {
+        if (!matchesTab(route)) {
             navController.navigate(route) {
                 popUpTo(navController.graph.findStartDestination().id) {
                     saveState = true
@@ -112,11 +119,16 @@ fun AppNavigation() {
     }
 
     val tabIcon: @Composable (BottomNavTab) -> Unit = { tab ->
-        if (tab.route == "duels" && incomingOfferCount > 0) {
+        val badgeCount = when (tab.route) {
+            "duels" -> incomingOfferCount
+            "social" -> incomingFriendReqCount
+            else -> 0
+        }
+        if (badgeCount > 0) {
             BadgedBox(
                 badge = {
                     Badge(containerColor = CoralSecondary) {
-                        Text(if (incomingOfferCount > 9) "9+" else "$incomingOfferCount")
+                        Text(if (badgeCount > 9) "9+" else "$badgeCount")
                     }
                 }
             ) {
@@ -144,7 +156,7 @@ fun AppNavigation() {
                 }
             ) {
                 bottomTabs.forEach { tab ->
-                    val selected = currentRoute == tab.route
+                    val selected = matchesTab(tab.route)
                     NavigationRailItem(
                         selected = selected,
                         onClick = { onSelectTab(tab.route) },
@@ -176,7 +188,7 @@ fun AppNavigation() {
                         tonalElevation = 4.dp
                     ) {
                         bottomTabs.forEach { tab ->
-                            val selected = currentRoute == tab.route
+                            val selected = matchesTab(tab.route)
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { onSelectTab(tab.route) },
@@ -249,12 +261,20 @@ fun AppNavigation() {
                     }
 
                     composable(
-                        route = "social",
+                        route = "social?tab={tab}",
+                        arguments = listOf(
+                            navArgument("tab") {
+                                type = NavType.IntType
+                                defaultValue = 0
+                            }
+                        ),
                         enterTransition = { fadeIn(tween(220)) },
                         exitTransition = { fadeOut(tween(180)) }
-                    ) {
+                    ) { entry ->
+                        val tab = entry.arguments?.getInt("tab") ?: 0
                         SocialScreen(
                             navController = navController,
+                            initialTab = tab,
                             socialViewModel = socialViewModel
                         )
                     }

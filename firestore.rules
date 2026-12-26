@@ -34,6 +34,12 @@ rules_version = '2';
 // Fields: id, senderUid, senderName, text, type ('text'|'duel_invite'),
 //         duelId, targetSteps, createdAtMillis
 //
+// Collection: friendships (bidirectional friend requests & accepted friends)
+// Document ID: {pairId} (sorted "{uidA}_{uidB}")
+// Fields: id, userIds (sorted [uidA, uidB]), requesterUid, requesterName,
+//         addresseeUid, addresseeName, status ('pending'|'accepted'),
+//         createdAtMillis, updatedAtMillis
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -202,6 +208,32 @@ service cloud.firestore {
         data.createdAtMillis is number && data.createdAtMillis >= 0;
     }
 
+    function isValidFriendship(data, pairId) {
+      return hasOnlyAllowedFields([
+          'id', 'userIds', 'requesterUid', 'requesterName',
+          'addresseeUid', 'addresseeName', 'status',
+          'createdAtMillis', 'updatedAtMillis'
+        ]) &&
+        hasRequiredFields([
+          'id', 'userIds', 'requesterUid', 'requesterName',
+          'addresseeUid', 'addresseeName', 'status',
+          'createdAtMillis', 'updatedAtMillis'
+        ]) &&
+        data.id is string && data.id == pairId && data.id.size() <= 260 &&
+        data.userIds is list && data.userIds.size() == 2 &&
+        data.userIds[0] is string && data.userIds[1] is string &&
+        data.userIds[0] < data.userIds[1] &&
+        pairId == (data.userIds[0] + '_' + data.userIds[1]) &&
+        data.requesterUid is string && data.requesterUid in data.userIds &&
+        data.addresseeUid is string && data.addresseeUid in data.userIds &&
+        data.requesterUid != data.addresseeUid &&
+        data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80 &&
+        data.addresseeName is string && data.addresseeName.size() >= 1 && data.addresseeName.size() <= 80 &&
+        data.status in ['pending', 'accepted'] &&
+        data.createdAtMillis is number && data.createdAtMillis >= 0 &&
+        data.updatedAtMillis is number && data.updatedAtMillis >= 0;
+    }
+
     // ===============================================================
     // Rules
     // ===============================================================
@@ -298,6 +330,24 @@ service cloud.firestore {
         allow delete: if isChatParticipant(roomId) &&
           request.auth.uid == resource.data.senderUid;
       }
+    }
+
+    match /friendships/{pairId} {
+      allow read: if isAuthenticated() && request.auth.uid in resource.data.userIds;
+      allow create: if isAuthenticated() &&
+        isValidFriendship(request.resource.data, pairId) &&
+        request.resource.data.requesterUid == request.auth.uid &&
+        request.resource.data.status == 'pending';
+      allow update: if isAuthenticated() &&
+        isValidFriendship(request.resource.data, pairId) &&
+        resource.data.status == 'pending' &&
+        request.auth.uid == resource.data.addresseeUid &&
+        request.resource.data.status == 'accepted' &&
+        request.resource.data.requesterUid == resource.data.requesterUid &&
+        request.resource.data.addresseeUid == resource.data.addresseeUid &&
+        request.resource.data.userIds == resource.data.userIds &&
+        request.resource.data.createdAtMillis == resource.data.createdAtMillis;
+      allow delete: if isAuthenticated() && request.auth.uid in resource.data.userIds;
     }
 
     // Default deny

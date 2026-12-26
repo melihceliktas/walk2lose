@@ -57,12 +57,13 @@ import com.example.walk2lose.ui.theme.EmeraldPrimary
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SendChallengeOfferSheet(
-    walkers: List<PublicProfile>,
+    friends: List<PublicProfile>,
     myUid: String,
     preselectedFriend: PublicProfile? = null,
     initialSteps: Int = 3000,
     initialRoundTrip: Boolean = true,
     isSending: Boolean = false,
+    onAddFriendsClick: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onSendOffer: (
         opponent: PublicProfile,
@@ -72,7 +73,7 @@ fun SendChallengeOfferSheet(
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val otherWalkers = remember(walkers, myUid) { walkers.filter { it.uid != myUid } }
+    val otherWalkers = remember(friends, myUid) { friends.filter { it.uid != myUid } }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFriendUid by rememberSaveable { mutableStateOf(preselectedFriend?.uid) }
@@ -176,12 +177,24 @@ fun SendChallengeOfferSheet(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                     ) {
-                        Text(
-                            text = "Henüz başka kayıtlı yürüyüşçü görünmüyor. Arkadaşların katıldığında buradan davet gönderebilirsin.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(14.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Canlı düello teklifi göndermek için önce arkadaş eklemelisin.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (onAddFriendsClick != null) {
+                                Button(
+                                    onClick = onAddFriendsClick,
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Arkadaş Ekle", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                     }
                 } else {
                     if (otherWalkers.size > 4) {

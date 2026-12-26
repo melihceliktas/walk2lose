@@ -86,7 +86,20 @@ fun ChatScreen(
     val messages by socialViewModel.messages.collectAsState()
     val duels by socialViewModel.duels.collectAsState()
     val walkers by socialViewModel.walkers.collectAsState()
+    val friendships by socialViewModel.friendships.collectAsState()
+    val walkersByUid = remember(walkers) { walkers.associateBy { it.uid } }
     val myUid = socialViewModel.currentUid.orEmpty()
+    val acceptedFriends = remember(friendships, myUid, walkersByUid) {
+        friendships.filter { it.status == "accepted" }.map { f ->
+            val peerId = if (f.requesterUid == myUid) f.addresseeUid else f.requesterUid
+            val fallbackName = if (f.requesterUid == myUid) f.addresseeName else f.requesterName
+            walkersByUid[peerId] ?: PublicProfile(
+                uid = peerId,
+                displayName = fallbackName,
+                initials = fallbackName.take(1).uppercase()
+            )
+        }
+    }
 
     val peerUid = remember(roomId, myUid) { extractPeerUidFromDirectRoom(roomId, myUid) }
     val peerProfile = remember(walkers, peerUid) { peerUid?.let { uid -> walkers.find { it.uid == uid } } }
@@ -330,10 +343,14 @@ fun ChatScreen(
 
     if (showOfferSheet) {
         SendChallengeOfferSheet(
-            walkers = walkers,
+            friends = acceptedFriends,
             myUid = myUid,
             preselectedFriend = peerProfile,
             isSending = isSendingOffer,
+            onAddFriendsClick = {
+                showOfferSheet = false
+                navController.navigate("social?tab=1")
+            },
             onDismiss = { showOfferSheet = false },
             onSendOffer = { opponent, targetSteps, isRoundTrip, shareLocation ->
                 isSendingOffer = true

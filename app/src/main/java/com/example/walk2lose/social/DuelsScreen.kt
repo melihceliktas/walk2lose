@@ -75,8 +75,20 @@ fun DuelsScreen(
     val isTwoColumn = windowInfo.widthDp >= 720.dp
     val duels by socialViewModel.duels.collectAsState()
     val walkers by socialViewModel.walkers.collectAsState()
+    val friendships by socialViewModel.friendships.collectAsState()
     val walkersByUid = remember(walkers) { walkers.associateBy { it.uid } }
     val myUid = socialViewModel.currentUid.orEmpty()
+    val acceptedFriends = remember(friendships, myUid, walkersByUid) {
+        friendships.filter { it.status == "accepted" }.map { f ->
+            val peerUid = if (f.requesterUid == myUid) f.addresseeUid else f.requesterUid
+            val fallbackName = if (f.requesterUid == myUid) f.addresseeName else f.requesterName
+            walkersByUid[peerUid] ?: PublicProfile(
+                uid = peerUid,
+                displayName = fallbackName,
+                initials = fallbackName.take(1).uppercase()
+            )
+        }
+    }
 
     var showOfferSheet by remember { mutableStateOf(false) }
     var preselectedFriend by remember { mutableStateOf<PublicProfile?>(null) }
@@ -463,10 +475,15 @@ fun DuelsScreen(
 
     if (showOfferSheet) {
         SendChallengeOfferSheet(
-            walkers = walkers,
+            friends = acceptedFriends,
             myUid = myUid,
             preselectedFriend = preselectedFriend,
             isSending = isSendingOffer,
+            onAddFriendsClick = {
+                showOfferSheet = false
+                preselectedFriend = null
+                navController.navigate("social?tab=1")
+            },
             onDismiss = {
                 showOfferSheet = false
                 preselectedFriend = null

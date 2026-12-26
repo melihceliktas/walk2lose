@@ -9,6 +9,18 @@ data class PublicProfile(
     val photoBase64: String = ""
 )
 
+data class Friendship(
+    val id: String = "",
+    val userIds: List<String> = emptyList(),
+    val requesterUid: String = "",
+    val requesterName: String = "",
+    val addresseeUid: String = "",
+    val addresseeName: String = "",
+    val status: String = "pending", // "pending" | "accepted"
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L
+)
+
 data class SocialPost(
     val id: String = "",
     val authorUid: String = "",
@@ -61,6 +73,10 @@ data class ChatMessage(
 
 fun buildDirectRoomId(uidA: String, uidB: String): String {
     return if (uidA <= uidB) "dm_${uidA}_${uidB}" else "dm_${uidB}_${uidA}"
+}
+
+fun buildFriendshipId(uidA: String, uidB: String): String {
+    return if (uidA <= uidB) "${uidA}_${uidB}" else "${uidB}_${uidA}"
 }
 
 fun extractPeerUidFromDirectRoom(roomId: String, myUid: String): String? {

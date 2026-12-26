@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -110,6 +111,12 @@ fun ProfileScreen(
     val isTwoPane = windowInfo.widthDp >= 720.dp
     val userData by viewModel.userData.collectAsState()
     val dailyStats by viewModel.dailyStats.collectAsState()
+    val friendships by socialViewModel.friendships.collectAsState()
+    val myUid = socialViewModel.currentUid.orEmpty()
+    val acceptedFriendsCount = remember(friendships) { friendships.count { it.status == "accepted" } }
+    val pendingFriendReqCount = remember(friendships, myUid) {
+        friendships.count { it.status == "pending" && it.addresseeUid == myUid }
+    }
     val themeMode by AppPreferences.themeMode.collectAsState()
     var isUpdatingPhoto by remember { mutableStateOf(false) }
 
@@ -391,6 +398,63 @@ fun ProfileScreen(
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    // Friends Shortcut Card
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { navController.navigate("social?tab=1") },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Groups,
+                                contentDescription = null,
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Arkadaşlarım",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "$acceptedFriendsCount Arkadaş",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (pendingFriendReqCount > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = CoralSecondary
+                                ) {
+                                    Text(
+                                        text = "$pendingFriendReqCount yeni istek",
+                                        color = Color.White,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
 

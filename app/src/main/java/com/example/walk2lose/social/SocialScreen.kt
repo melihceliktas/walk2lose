@@ -32,8 +32,10 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -83,16 +86,44 @@ import java.util.Locale
 @Composable
 fun SocialScreen(
     navController: NavController,
+    initialTab: Int = 0,
     socialViewModel: SocialViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val windowInfo = rememberAdaptiveWindowInfo()
     val posts by socialViewModel.posts.collectAsState()
     val walkers by socialViewModel.walkers.collectAsState()
+    val friendships by socialViewModel.friendships.collectAsState()
     val walkersByUid = remember(walkers) { walkers.associateBy { it.uid } }
     val myUid = socialViewModel.currentUid.orEmpty()
 
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val friendUids = remember(friendships, myUid) {
+        friendships.filter { it.status == "accepted" }
+            .map { if (it.requesterUid == myUid) it.addresseeUid else it.requesterUid }
+            .toSet()
+    }
+    val incomingReqBySender = remember(friendships, myUid) {
+        friendships.filter { it.status == "pending" && it.addresseeUid == myUid }
+            .associateBy { it.requesterUid }
+    }
+    val sentReqByAddressee = remember(friendships, myUid) {
+        friendships.filter { it.status == "pending" && it.requesterUid == myUid }
+            .associateBy { it.addresseeUid }
+    }
+    val acceptedFriends = remember(friendships, myUid, walkersByUid) {
+        friendships.filter { it.status == "accepted" }.map { f ->
+            val peerUid = if (f.requesterUid == myUid) f.addresseeUid else f.requesterUid
+            val fallbackName = if (f.requesterUid == myUid) f.addresseeName else f.requesterName
+            walkersByUid[peerUid] ?: PublicProfile(
+                uid = peerUid,
+                displayName = fallbackName,
+                initials = fallbackName.take(1).uppercase()
+            )
+        }
+    }
+    val incomingFriendReqCount = incomingReqBySender.size
+
+    var selectedTab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var offerTarget by remember { mutableStateOf<Triple<PublicProfile, Int, Boolean>?>(null) }
     var isSendingOffer by remember { mutableStateOf(false) }
 
@@ -163,8 +194,13 @@ fun SocialScreen(
                         }
                     }
 
-                    // Segmented switcher
-                    val tabs = listOf("Akış", "Sohbet", "Yürüyüşçüler")
+                    // 4-tab Segmented switcher
+                    val tabs = listOf(
+                        "Akış",
+                        if (incomingFriendReqCount > 0) "Arkadaş ($incomingFriendReqCount)" else "Arkadaşlar",
+                        "Sohbet",
+                        "Sıralama"
+                    )
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         tabs.forEachIndexed { index, label ->
                             SegmentedButton(
@@ -175,7 +211,12 @@ fun SocialScreen(
                                 Text(
                                     text = label,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = if (windowInfo.isNarrowPhone) {
+                                        MaterialTheme.typography.labelSmall
+                                    } else {
+                                        MaterialTheme.typography.labelMedium
+                                    }
                                 )
                             }
                         }
@@ -186,6 +227,9 @@ fun SocialScreen(
                     0 -> FeedTab(
                         posts = posts,
                         walkersByUid = walkersByUid,
+                        friendUids = friendUids,
+                        incomingReqBySender = incomingReqBySender,
+                        sentReqByAddressee = sentReqByAddressee,
                         myUid = myUid,
                         isTwoColumn = windowInfo.widthDp >= 720.dp,
                         horizontalPadding = windowInfo.horizontalPadding,
@@ -202,6 +246,20 @@ fun SocialScreen(
                                 userName = post.authorName,
                                 avatarBase64 = avatarBase64
                             )
+                        },
+                        onAddFriend = { profile ->
+                            socialViewModel.sendFriendRequest(profile) { _, msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onAcceptFriend = { friendship ->
+                            socialViewModel.acceptFriendRequest(friendship.id) { ok ->
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "Artık arkadaşsınız!" else "İşlem başarısız.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         },
                         onChallengeAuthor = { post ->
                             if (post.authorUid != myUid) {
@@ -227,22 +285,70 @@ fun SocialScreen(
                         }
                     )
 
-                    1 -> ChatDirectoryTab(
-                        walkers = walkers.filter { it.uid != myUid },
+                    1 -> FriendsTab(
+                        walkers = walkers,
+                        friendships = friendships,
+                        myUid = myUid,
+                        isTwoColumn = windowInfo.widthDp >= 720.dp,
+                        horizontalPadding = windowInfo.horizontalPadding,
+                        onSendRequest = { profile ->
+                            socialViewModel.sendFriendRequest(profile) { _, msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onAcceptRequest = { req ->
+                            socialViewModel.acceptFriendRequest(req.id) { ok ->
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "${req.requesterName} ile artık arkadaşsınız!" else "Kabul edilemedi.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        onDeclineOrCancel = { req ->
+                            socialViewModel.declineOrCancelOrRemoveFriend(req.id) { ok ->
+                                if (ok) {
+                                    Toast.makeText(context, "İstek kaldırıldı.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        onRemoveFriend = { friendship ->
+                            socialViewModel.declineOrCancelOrRemoveFriend(friendship.id) { ok ->
+                                if (ok) {
+                                    Toast.makeText(context, "Arkadaşlıktan çıkarıldı.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        },
+                        onOpenChat = { friend ->
+                            val roomId = buildDirectRoomId(myUid, friend.uid)
+                            val title = Uri.encode(friend.displayName.ifBlank { "Arkadaş" })
+                            navController.navigate("chat/$roomId/$title")
+                        },
+                        onSendDuelOffer = { friend ->
+                            offerTarget = Triple(friend, 3000, true)
+                        }
+                    )
+
+                    2 -> ChatDirectoryTab(
+                        friends = acceptedFriends,
                         horizontalPadding = windowInfo.horizontalPadding,
                         onOpenGlobal = {
                             val title = Uri.encode("Genel Sohbet")
                             navController.navigate("chat/${SocialViewModel.GLOBAL_LOUNGE_ROOM}/$title")
                         },
-                        onOpenDirect = { walker ->
-                            val roomId = buildDirectRoomId(myUid, walker.uid)
-                            val title = Uri.encode(walker.displayName.ifBlank { "Yürüyüşçü" })
+                        onOpenDirect = { friend ->
+                            val roomId = buildDirectRoomId(myUid, friend.uid)
+                            val title = Uri.encode(friend.displayName.ifBlank { "Arkadaş" })
                             navController.navigate("chat/$roomId/$title")
-                        }
+                        },
+                        onGoToFriends = { selectedTab = 1 }
                     )
 
-                    2 -> WalkersLeaderboardTab(
+                    3 -> WalkersLeaderboardTab(
                         walkers = walkers,
+                        friendUids = friendUids,
+                        incomingReqBySender = incomingReqBySender,
+                        sentReqByAddressee = sentReqByAddressee,
                         myUid = myUid,
                         horizontalPadding = windowInfo.horizontalPadding,
                         onChat = { walker ->
@@ -252,6 +358,20 @@ fun SocialScreen(
                         },
                         onDuel = { walker ->
                             offerTarget = Triple(walker, 3000, true)
+                        },
+                        onAddFriend = { walker ->
+                            socialViewModel.sendFriendRequest(walker) { _, msg ->
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onAcceptFriend = { friendship ->
+                            socialViewModel.acceptFriendRequest(friendship.id) { ok ->
+                                Toast.makeText(
+                                    context,
+                                    if (ok) "Artık arkadaşsınız!" else "İşlem başarısız.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     )
                 }
@@ -262,12 +382,16 @@ fun SocialScreen(
     val pendingOffer = offerTarget
     if (pendingOffer != null) {
         SendChallengeOfferSheet(
-            walkers = walkers,
+            friends = acceptedFriends,
             myUid = myUid,
             preselectedFriend = pendingOffer.first,
             initialSteps = pendingOffer.second,
             initialRoundTrip = pendingOffer.third,
             isSending = isSendingOffer,
+            onAddFriendsClick = {
+                offerTarget = null
+                selectedTab = 1
+            },
             onDismiss = { offerTarget = null },
             onSendOffer = { opponent, targetSteps, isRoundTrip, shareLocation ->
                 isSendingOffer = true
@@ -300,11 +424,16 @@ fun SocialScreen(
 private fun FeedTab(
     posts: List<SocialPost>,
     walkersByUid: Map<String, PublicProfile>,
+    friendUids: Set<String>,
+    incomingReqBySender: Map<String, Friendship>,
+    sentReqByAddressee: Map<String, Friendship>,
     myUid: String,
     isTwoColumn: Boolean,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
     onLike: (SocialPost) -> Unit,
     onShareCard: (SocialPost, String) -> Unit,
+    onAddFriend: (PublicProfile) -> Unit,
+    onAcceptFriend: (Friendship) -> Unit,
     onChallengeAuthor: (SocialPost) -> Unit,
     onStartChallenge: () -> Unit
 ) {
@@ -360,14 +489,25 @@ private fun FeedTab(
                         rowPosts.forEach { post ->
                             val avatar = walkersByUid[post.authorUid]?.photoBase64?.takeIf { it.isNotBlank() }
                                 ?: post.authorPhotoBase64
+                            val authorProfile = walkersByUid[post.authorUid] ?: PublicProfile(
+                                uid = post.authorUid,
+                                displayName = post.authorName,
+                                initials = post.authorInitials,
+                                photoBase64 = avatar
+                            )
                             Box(modifier = Modifier.weight(1f)) {
                                 SocialPostCard(
                                     post = post,
                                     avatarBase64 = avatar,
                                     isLiked = post.likedBy.contains(myUid),
                                     isOwnPost = post.authorUid == myUid,
+                                    isFriend = post.authorUid in friendUids,
+                                    incomingRequest = incomingReqBySender[post.authorUid],
+                                    hasSentRequest = post.authorUid in sentReqByAddressee,
                                     onLike = { onLike(post) },
                                     onShareCard = { onShareCard(post, avatar) },
+                                    onAddFriend = { onAddFriend(authorProfile) },
+                                    onAcceptFriend = onAcceptFriend,
                                     onChallenge = { onChallengeAuthor(post) }
                                 )
                             }
@@ -389,14 +529,25 @@ private fun FeedTab(
             itemsIndexed(posts, key = { _, p -> p.id }) { index, post ->
                 val avatar = walkersByUid[post.authorUid]?.photoBase64?.takeIf { it.isNotBlank() }
                     ?: post.authorPhotoBase64
+                val authorProfile = walkersByUid[post.authorUid] ?: PublicProfile(
+                    uid = post.authorUid,
+                    displayName = post.authorName,
+                    initials = post.authorInitials,
+                    photoBase64 = avatar
+                )
                 StaggeredEntrance(index = index.coerceAtMost(6)) {
                     SocialPostCard(
                         post = post,
                         avatarBase64 = avatar,
                         isLiked = post.likedBy.contains(myUid),
                         isOwnPost = post.authorUid == myUid,
+                        isFriend = post.authorUid in friendUids,
+                        incomingRequest = incomingReqBySender[post.authorUid],
+                        hasSentRequest = post.authorUid in sentReqByAddressee,
                         onLike = { onLike(post) },
                         onShareCard = { onShareCard(post, avatar) },
+                        onAddFriend = { onAddFriend(authorProfile) },
+                        onAcceptFriend = onAcceptFriend,
                         onChallenge = { onChallengeAuthor(post) }
                     )
                 }
@@ -412,8 +563,13 @@ private fun SocialPostCard(
     avatarBase64: String,
     isLiked: Boolean,
     isOwnPost: Boolean,
+    isFriend: Boolean,
+    incomingRequest: Friendship?,
+    hasSentRequest: Boolean,
     onLike: () -> Unit,
     onShareCard: () -> Unit,
+    onAddFriend: () -> Unit,
+    onAcceptFriend: (Friendship) -> Unit,
     onChallenge: () -> Unit
 ) {
     val timeText = remember(post.createdAtMillis) {
@@ -537,27 +693,82 @@ private fun SocialPostCard(
                     }
                 }
 
-                if (!isOwnPost && post.steps >= 500) {
-                    OutlinedButton(
-                        onClick = onChallenge,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        border = BorderStroke(1.dp, CoralSecondary.copy(alpha = 0.6f))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = null,
-                            tint = CoralSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Düello Teklif Et",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = CoralSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                if (!isOwnPost) {
+                    when {
+                        isFriend && post.steps >= 500 -> {
+                            OutlinedButton(
+                                onClick = onChallenge,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                border = BorderStroke(1.dp, CoralSecondary.copy(alpha = 0.6f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bolt,
+                                    contentDescription = null,
+                                    tint = CoralSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Düello Teklif Et",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = CoralSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        incomingRequest != null -> {
+                            Button(
+                                onClick = { onAcceptFriend(incomingRequest) },
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                            ) {
+                                Text(
+                                    text = "Kabul Et",
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        hasSentRequest -> {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    text = "İstek Gönderildi",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        else -> {
+                            OutlinedButton(
+                                onClick = onAddFriend,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PersonAdd,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Arkadaş Ekle",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -588,10 +799,11 @@ private fun PostMiniMetric(value: String, label: String, color: Color) {
 
 @Composable
 private fun ChatDirectoryTab(
-    walkers: List<PublicProfile>,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    friends: List<PublicProfile>,
+    horizontalPadding: Dp,
     onOpenGlobal: () -> Unit,
-    onOpenDirect: (PublicProfile) -> Unit
+    onOpenDirect: (PublicProfile) -> Unit,
+    onGoToFriends: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -636,7 +848,7 @@ private fun ChatDirectoryTab(
                                 color = Color.White
                             )
                             Text(
-                                text = "Tüm yürüyüşçülerle sohbet et ve açık düello davetleri gönder",
+                                text = "Tüm yürüyüşçülerle sohbet et ve tanış",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.88f)
                             )
@@ -648,29 +860,45 @@ private fun ChatDirectoryTab(
 
         item {
             Text(
-                text = "Birebir Sohbetler",
+                text = "Arkadaşlarınla Özel Sohbet",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(top = 8.dp)
             )
         }
 
-        if (walkers.isEmpty()) {
+        if (friends.isEmpty()) {
             item {
-                Text(
-                    text = "Diğer yürüyüşçüler katıldığında buradan birebir mesajlaşabilirsin.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp)
-                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Birebir özel sohbet için önce arkadaş eklemelisin.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(onClick = onGoToFriends, shape = RoundedCornerShape(12.dp)) {
+                            Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Arkadaş Ekle", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         } else {
-            items(walkers, key = { it.uid }) { walker ->
+            items(friends, key = { it.uid }) { friend ->
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .clickable { onOpenDirect(walker) },
+                        .clickable { onOpenDirect(friend) },
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
@@ -680,21 +908,21 @@ private fun ChatDirectoryTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         UserAvatar(
-                            photoBase64 = walker.photoBase64,
-                            initials = walker.initials.ifBlank { "W" },
+                            photoBase64 = friend.photoBase64,
+                            initials = friend.initials.ifBlank { "W" },
                             size = 44.dp
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = walker.displayName,
+                                text = friend.displayName,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "%,d toplam adım".format(walker.totalSteps),
+                                text = "%,d toplam adım".format(friend.totalSteps),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -714,10 +942,15 @@ private fun ChatDirectoryTab(
 @Composable
 private fun WalkersLeaderboardTab(
     walkers: List<PublicProfile>,
+    friendUids: Set<String>,
+    incomingReqBySender: Map<String, Friendship>,
+    sentReqByAddressee: Map<String, Friendship>,
     myUid: String,
-    horizontalPadding: androidx.compose.ui.unit.Dp,
+    horizontalPadding: Dp,
     onChat: (PublicProfile) -> Unit,
-    onDuel: (PublicProfile) -> Unit
+    onDuel: (PublicProfile) -> Unit,
+    onAddFriend: (PublicProfile) -> Unit,
+    onAcceptFriend: (Friendship) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -733,6 +966,9 @@ private fun WalkersLeaderboardTab(
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
             val isMe = walker.uid == myUid
+            val isFriend = walker.uid in friendUids
+            val incomingReq = incomingReqBySender[walker.uid]
+            val hasSent = walker.uid in sentReqByAddressee
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -781,19 +1017,58 @@ private fun WalkersLeaderboardTab(
                         )
                     }
                     if (!isMe) {
-                        IconButton(onClick = { onChat(walker) }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Chat,
-                                contentDescription = "Sohbet",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        IconButton(onClick = { onDuel(walker) }) {
-                            Icon(
-                                imageVector = Icons.Default.Bolt,
-                                contentDescription = "Düello",
-                                tint = CoralSecondary
-                            )
+                        when {
+                            isFriend -> {
+                                IconButton(onClick = { onChat(walker) }) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                                        contentDescription = "Sohbet",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(onClick = { onDuel(walker) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = "Düello",
+                                        tint = CoralSecondary
+                                    )
+                                }
+                            }
+
+                            incomingReq != null -> {
+                                Button(
+                                    onClick = { onAcceptFriend(incomingReq) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                                ) {
+                                    Text("Kabul Et", color = Color.White, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                                }
+                            }
+
+                            hasSent -> {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant
+                                ) {
+                                    Text(
+                                        text = "Beklemede",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                IconButton(onClick = { onAddFriend(walker) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.PersonAdd,
+                                        contentDescription = "Arkadaş Ekle",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
                         }
                     }
                 }

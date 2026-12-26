@@ -107,10 +107,14 @@ fun MainScreen(
     val dailyCalories by viewModel.getTodayCaloriesFlow().collectAsState()
     val dailySteps by viewModel.getTodayStepsFlow().collectAsState()
     val duels by socialViewModel.duels.collectAsState()
+    val friendships by socialViewModel.friendships.collectAsState()
     val walkers by socialViewModel.walkers.collectAsState()
     val myUid = socialViewModel.currentUid.orEmpty()
     val incomingOffer = remember(duels, myUid) {
         duels.firstOrNull { it.status == "pending" && it.opponentUid == myUid }
+    }
+    val incomingFriendReq = remember(friendships, myUid) {
+        friendships.firstOrNull { it.status == "pending" && it.addresseeUid == myUid }
     }
     val isDark = LocalIsDarkTheme.current
     var customSteps by rememberSaveable { mutableFloatStateOf(5000f) }
@@ -490,6 +494,79 @@ fun MainScreen(
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                                 contentPadding = PaddingValues(horizontal = 10.dp)
+                            ) {
+                                Text("Kabul Et", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Incoming Friend Request Card (when someone sends a friend request)
+            if (incomingFriendReq != null) {
+                val reqProfile = walkers.find { it.uid == incomingFriendReq.requesterUid }
+                val reqInitials = reqProfile?.initials?.ifBlank { incomingFriendReq.requesterName.take(1).uppercase() }
+                    ?: incomingFriendReq.requesterName.take(1).uppercase()
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 3.dp,
+                    border = BorderStroke(1.2.dp, EmeraldPrimary.copy(alpha = 0.55f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            UserAvatar(
+                                photoBase64 = reqProfile?.photoBase64.orEmpty(),
+                                initials = reqInitials,
+                                size = 44.dp
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "ARKADAŞLIK İSTEĞİ",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = EmeraldPrimary
+                                )
+                                Text(
+                                    text = "${incomingFriendReq.requesterName} seni arkadaş olarak eklemek istiyor",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    socialViewModel.declineOrCancelOrRemoveFriend(incomingFriendReq.id) { ok ->
+                                        if (ok) Toast.makeText(context, "İstek reddedildi.", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f).height(42.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Reddet", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = {
+                                    socialViewModel.acceptFriendRequest(incomingFriendReq.id) { ok ->
+                                        Toast.makeText(
+                                            context,
+                                            if (ok) "Artık arkadaşsınız!" else "İşlem başarısız.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                modifier = Modifier.weight(1.3f).height(42.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                             ) {
                                 Text("Kabul Et", color = Color.White, fontWeight = FontWeight.Bold)
                             }
