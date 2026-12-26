@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "1016345697959",
-    "project_id": "walk2lose-b4357",
-    "storage_bucket": "walk2lose-b4357.firebasestorage.app"
+    "project_number": "57653993595",
+    "project_id": "walk2lose-app-2026",
+    "storage_bucket": "walk2lose-app-2026.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:1016345697959:android:18528f63226611f69b0582",
+        "mobilesdk_app_id": "1:57653993595:android:4ae761741f842e701102de",
         "android_client_info": {
           "package_name": "com.example.walk2lose"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyA4pg9g5N2J9G4KVj0LXoxh6BeiG5x8-Q8"
+          "current_key": "AIzaSyBerM_qX5V0lKpV-Kk4843kbt0dR6q9Ozk"
         }
       ],
       "services": {

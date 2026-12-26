@@ -1,0 +1,130 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId} (must match Firebase Auth UID)
+// Fields:
+//   - uid: string (optional, immutable, must equal request.auth.uid)
+//   - firstName: string (required, 1..100 chars)
+//   - lastName: string (required, 1..100 chars)
+//   - email: string (required, valid email format, <= 254 chars)
+//   - age: number (required, 0..150)
+//   - height: number (required, 0..300 cm)
+//   - weight: number (required, 0..500 kg)
+//   - caloriesBurned: number (optional, 0..100000)
+//   - createdAt: timestamp (optional, immutable once set)
+//
+// Subcollection: users/{userId}/dailyStats
+// Document ID: {statId} (epoch milliseconds string)
+// Fields:
+//   - steps: number (required, 0..500000)
+//   - caloriesBurned: number (required, 0..100000)
+//   - date: number (optional, >= 0)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+          'uid',
+          'firstName',
+          'lastName',
+          'email',
+          'age',
+          'height',
+          'weight',
+          'caloriesBurned',
+          'createdAt'
+        ]) &&
+        hasRequiredFields(['firstName', 'lastName', 'email', 'age', 'height', 'weight']) &&
+        data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 100 &&
+        data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 100 &&
+        isValidEmail(data.email) &&
+        data.age is number && data.age >= 0 && data.age <= 150 &&
+        data.height is number && data.height >= 0 && data.height <= 300 &&
+        data.weight is number && data.weight >= 0 && data.weight <= 500 &&
+        (!('caloriesBurned' in data) ||
+          (data.caloriesBurned is number && data.caloriesBurned >= 0 && data.caloriesBurned <= 100000)) &&
+        (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidDailyStats(data) {
+      return hasOnlyAllowedFields(['steps', 'caloriesBurned', 'date']) &&
+        hasRequiredFields(['steps', 'caloriesBurned']) &&
+        data.steps is number && data.steps >= 0 && data.steps <= 500000 &&
+        data.caloriesBurned is number && data.caloriesBurned >= 0 && data.caloriesBurned <= 100000 &&
+        (!('date' in data) || (data.date is number && data.date >= 0));
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        isValidUser(request.resource.data) &&
+        uidUnchanged();
+      allow update: if isOwner(userId) &&
+        isValidUser(request.resource.data) &&
+        uidNotModified() &&
+        (!('createdAt' in resource.data) ||
+          !('createdAt' in request.resource.data) ||
+          request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isOwner(userId);
+
+      match /dailyStats/{statId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          isValidDailyStats(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

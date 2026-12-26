@@ -4,23 +4,21 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.ticker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.osmdroid.util.GeoPoint
 
 class ChallengeViewModel : ViewModel() {
-    private val _targetLocation = MutableStateFlow<LatLng?>(null)
-    val targetLocation: StateFlow<LatLng?> = _targetLocation.asStateFlow()
+    private val _targetLocation = MutableStateFlow<GeoPoint?>(null)
+    val targetLocation: StateFlow<GeoPoint?> = _targetLocation.asStateFlow()
 
     private val _isLoading = mutableStateOf(false)
     val isLoading: State<Boolean> = _isLoading
-
 
     private val _elapsedTime = MutableStateFlow(0)
     val elapsedTime: StateFlow<Int> = _elapsedTime
@@ -31,25 +29,23 @@ class ChallengeViewModel : ViewModel() {
         _isLoading.value = loading
     }
 
-
-    fun setTargetLocation(location: LatLng) {
+    fun setTargetLocation(location: GeoPoint) {
         _targetLocation.value = location
     }
 
     private var started = false
 
     fun startTimer() {
-        if (started) return   //
+        if (started) return
         started = true
         job?.cancel()
         job = viewModelScope.launch {
-            val ticker = ticker(delayMillis = 1000) //ticker işe yaradı onun dışında crash yiyordum
-            for (event in ticker){
-
-                if(!_isPaused.value){
-
-                _elapsedTime.value += 1
-            }}
+            while (isActive) {
+                delay(1000L)
+                if (!_isPaused.value) {
+                    _elapsedTime.value += 1
+                }
+            }
         }
     }
 
@@ -61,7 +57,6 @@ class ChallengeViewModel : ViewModel() {
     fun resetTimer() {
         _elapsedTime.value = 0
     }
-
 
     private val _isPaused = MutableStateFlow(false)
     val isPaused: StateFlow<Boolean> = _isPaused

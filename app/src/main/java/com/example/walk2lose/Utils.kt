@@ -1,9 +1,9 @@
 package com.example.walk2lose
 
-import com.google.android.gms.maps.model.LatLng
+import org.osmdroid.util.GeoPoint
 
-fun decodePolyline(encoded: String): List<LatLng> {
-    val poly = ArrayList<LatLng>()
+fun decodePolyline(encoded: String): List<GeoPoint> {
+    val poly = ArrayList<GeoPoint>()
     var index = 0
     val len = encoded.length
     var lat = 0
@@ -31,11 +31,12 @@ fun decodePolyline(encoded: String): List<LatLng> {
         val dlng = if ((result and 1) != 0) (result shr 1).inv() else (result shr 1)
         lng += dlng
 
-        val p = LatLng(
-            lat.toDouble() / 1E5,
-            lng.toDouble() / 1E5
+        poly.add(
+            GeoPoint(
+                lat.toDouble() / 1E5,
+                lng.toDouble() / 1E5
+            )
         )
-        poly.add(p)
     }
     return poly
 }
