@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,7 +25,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +38,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -51,11 +56,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.walk2lose.data.AppPreferences
+import com.example.walk2lose.data.ThemeMode
+import com.example.walk2lose.social.ShareCardGenerator
+import com.example.walk2lose.ui.components.StaggeredEntrance
 import com.example.walk2lose.ui.theme.CoralSecondary
 import com.example.walk2lose.ui.theme.EmeraldBright
 import com.example.walk2lose.ui.theme.EmeraldPrimary
@@ -75,8 +85,10 @@ fun ProfileScreen(
         viewModel.loadUserData()
     }
 
+    val context = LocalContext.current
     val userData by viewModel.userData.collectAsState()
     val dailyStats by viewModel.dailyStats.collectAsState()
+    val themeMode by AppPreferences.themeMode.collectAsState()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -125,103 +137,196 @@ fun ProfileScreen(
             val totalSteps = remember(dailyStats) { dailyStats.sumOf { it.steps } }
             val totalCalories = remember(dailyStats) { dailyStats.sumOf { it.caloriesBurned } }
             val activeDays = remember(dailyStats) { dailyStats.count { it.steps > 0 || it.caloriesBurned > 0 } }
+            val displayName = "${user.firstName} ${user.lastName}".trim().ifEmpty { "Walk2Lose Kullanıcısı" }
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 // Identity & BMI Header Card
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 2.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                StaggeredEntrance(index = 0) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(60.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(EmeraldPrimary, EmeraldBright))),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val initials = buildString {
-                                    user.firstName.firstOrNull()?.let { append(it.uppercaseChar()) }
-                                    user.lastName.firstOrNull()?.let { append(it.uppercaseChar()) }
-                                }.ifEmpty { "W" }
-                                Text(
-                                    text = initials,
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = Color.White
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.width(14.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${user.firstName} ${user.lastName}".trim().ifEmpty { "Walk2Lose Kullanıcısı" },
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = user.email,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            ProfileStatItem(label = "Yaş", value = if (user.age > 0) "${user.age}" else "--")
-                            ProfileStatItem(label = "Boy", value = if (user.height > 0) "${user.height} cm" else "--")
-                            ProfileStatItem(label = "Kilo", value = if (user.weight > 0) "${user.weight} kg" else "--")
-                            if (user.height > 0 && user.weight > 0) {
-                                val hMeters = user.height / 100.0
-                                val bmi = user.weight / (hMeters * hMeters)
-                                ProfileStatItem(label = "VKİ", value = "%.1f".format(bmi))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(60.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(listOf(EmeraldPrimary, EmeraldBright))),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val initials = buildString {
+                                        user.firstName.firstOrNull()?.let { append(it.uppercaseChar()) }
+                                        user.lastName.firstOrNull()?.let { append(it.uppercaseChar()) }
+                                    }.ifEmpty { "W" }
+                                    Text(
+                                        text = initials,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = Color.White
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.width(14.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = displayName,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = user.email,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                ProfileStatItem(label = "Yaş", value = if (user.age > 0) "${user.age}" else "--")
+                                ProfileStatItem(label = "Boy", value = if (user.height > 0) "${user.height} cm" else "--")
+                                ProfileStatItem(label = "Kilo", value = if (user.weight > 0) "${user.weight} kg" else "--")
+                                if (user.height > 0 && user.weight > 0) {
+                                    val hMeters = user.height / 100.0
+                                    val bmi = user.weight / (hMeters * hMeters)
+                                    ProfileStatItem(label = "VKİ", value = "%.1f".format(bmi))
+                                }
                             }
                         }
                     }
                 }
 
-                // All-Time Activity Totals
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                // All-Time Activity Totals + Share Stats
+                StaggeredEntrance(index = 1) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            SummaryChipCard(
+                                value = formatCompactNumber(totalSteps),
+                                label = "Toplam Adım",
+                                accent = EmeraldPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryChipCard(
+                                value = "$totalCalories",
+                                label = "Toplam kcal",
+                                accent = CoralSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryChipCard(
+                                value = "$activeDays",
+                                label = "Aktif Gün",
+                                accent = IndigoTertiary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                ShareCardGenerator.shareWorkoutCard(
+                                    context = context,
+                                    title = "Toplam Performansım",
+                                    subtitle = "$activeDays aktif gün • Walk2Lose",
+                                    steps = totalSteps,
+                                    calories = totalCalories,
+                                    duration = "$activeDays gün",
+                                    distanceKm = totalSteps * 0.00072,
+                                    userName = displayName
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "İstatistiklerimi Paylaş",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+                }
+
+                // Theme Mode Selector (Sistem / Açık / Koyu)
+                StaggeredEntrance(index = 2) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Görünüm",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            val options = listOf(
+                                ThemeMode.SYSTEM to "Sistem",
+                                ThemeMode.LIGHT to "Açık",
+                                ThemeMode.DARK to "Koyu"
+                            )
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                options.forEachIndexed { index, (mode, label) ->
+                                    SegmentedButton(
+                                        shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                                        onClick = { AppPreferences.setThemeMode(mode) },
+                                        selected = themeMode == mode
+                                    ) {
+                                        Text(label)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // How to Use Guide Button
+                OutlinedButton(
+                    onClick = { navController.navigate("onboarding?fromProfile=true") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f))
                 ) {
-                    SummaryChipCard(
-                        value = formatCompactNumber(totalSteps),
-                        label = "Toplam Adım",
-                        accent = EmeraldPrimary,
-                        modifier = Modifier.weight(1f)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
                     )
-                    SummaryChipCard(
-                        value = "$totalCalories",
-                        label = "Toplam kcal",
-                        accent = CoralSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SummaryChipCard(
-                        value = "$activeDays",
-                        label = "Aktif Gün",
-                        accent = IndigoTertiary,
-                        modifier = Modifier.weight(1f)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Nasıl Kullanılır?",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                     )
                 }
 
@@ -249,7 +354,7 @@ fun ProfileScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
@@ -329,7 +434,6 @@ private fun MonthlyActivityCalendar(dailyStats: List<DailyStats>) {
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Month Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -357,7 +461,6 @@ private fun MonthlyActivityCalendar(dailyStats: List<DailyStats>) {
                 }
             }
 
-            // Weekday Headers (Mon - Sun)
             val weekDays = listOf("Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz")
             Row(modifier = Modifier.fillMaxWidth()) {
                 weekDays.forEach { day ->
@@ -371,8 +474,7 @@ private fun MonthlyActivityCalendar(dailyStats: List<DailyStats>) {
                 }
             }
 
-            // Calendar Grid (rows of 7)
-            val firstDayOffset = currentMonth.dayOfWeek.value - 1 // Monday = 0
+            val firstDayOffset = currentMonth.dayOfWeek.value - 1
             val daysInMonth = currentMonth.lengthOfMonth()
             val totalCells = firstDayOffset + daysInMonth
             val rows = (totalCells + 6) / 7
@@ -448,7 +550,6 @@ private fun MonthlyActivityCalendar(dailyStats: List<DailyStats>) {
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
 
-            // Selected Day Details
             val selectedStat = statsByEpochDay[selectedDate.toEpochDay()]
             val dayFormatter = remember { DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("tr")) }
             Row(

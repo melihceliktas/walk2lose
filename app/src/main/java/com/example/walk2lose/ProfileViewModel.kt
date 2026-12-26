@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.walk2lose.social.SocialViewModel
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,10 +43,12 @@ class ProfileViewModel : ViewModel() {
         _isLoading.value = true
         firestore.collection("users").document(uid).get()
             .addOnSuccessListener { document ->
-                _userData.value = document.toObject(UserData::class.java) ?: UserData(
+                val data = document.toObject(UserData::class.java) ?: UserData(
                     email = auth.currentUser?.email.orEmpty()
                 )
+                _userData.value = data
                 _isLoading.value = false
+                syncPublicSnapshot(data, _dailyStats.value)
             }
             .addOnFailureListener { e ->
                 Log.e("ProfileViewModel", "Error loading user data", e)
@@ -66,6 +69,7 @@ class ProfileViewModel : ViewModel() {
             .set(updatedUser)
             .addOnSuccessListener {
                 _userData.value = updatedUser
+                syncPublicSnapshot(updatedUser, _dailyStats.value)
                 onSuccess()
             }
             .addOnFailureListener { e ->
@@ -125,6 +129,7 @@ class ProfileViewModel : ViewModel() {
                 }
 
                 _dailyStats.value = aggregated
+                _userData.value?.let { syncPublicSnapshot(it, aggregated) }
             }
             .addOnFailureListener { e ->
                 Log.e("ProfileViewModel", "Error loading daily stats", e)
@@ -134,10 +139,12 @@ class ProfileViewModel : ViewModel() {
     fun saveDailyStats(steps: Int, caloriesBurned: Int) {
         val uid = auth.currentUser?.uid ?: return
         val timestamp = Calendar.getInstance().timeInMillis
+        val safeSteps = steps.coerceAtLeast(0)
+        val safeCalories = caloriesBurned.coerceAtLeast(0)
 
         val statsMap = hashMapOf(
-            "steps" to steps.coerceAtLeast(0),
-            "caloriesBurned" to caloriesBurned.coerceAtLeast(0)
+            "steps" to safeSteps,
+            "caloriesBurned" to safeCalories
         )
 
         firestore.collection("users")
@@ -147,10 +154,21 @@ class ProfileViewModel : ViewModel() {
             .set(statsMap)
             .addOnSuccessListener {
                 Log.d("ProfileViewModel", "Daily stats saved successfully")
+                _userData.value?.let { user ->
+                    val totalSteps = _dailyStats.value.sumOf { it.steps } + safeSteps
+                    val totalCalories = _dailyStats.value.sumOf { it.caloriesBurned } + safeCalories
+                    SocialViewModel.syncPublicProfile(user, totalSteps, totalCalories)
+                }
             }
             .addOnFailureListener { e ->
                 Log.e("ProfileViewModel", "Error saving daily stats", e)
             }
+    }
+
+    private fun syncPublicSnapshot(user: UserData, stats: List<DailyStats>) {
+        val totalSteps = stats.sumOf { it.steps }
+        val totalCalories = stats.sumOf { it.caloriesBurned }
+        SocialViewModel.syncPublicProfile(user, totalSteps, totalCalories)
     }
 }
 

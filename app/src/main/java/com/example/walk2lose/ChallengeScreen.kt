@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -64,6 +65,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -82,9 +84,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.walk2lose.social.SocialViewModel
 import com.example.walk2lose.ui.theme.CoralSecondary
 import com.example.walk2lose.ui.theme.EmeraldBright
 import com.example.walk2lose.ui.theme.EmeraldPrimary
+import com.example.walk2lose.ui.theme.IndigoTertiary
+import com.example.walk2lose.ui.theme.LocalIsDarkTheme
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -123,6 +128,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val OPENFREEMAP_LIBERTY_STYLE = "https://tiles.openfreemap.org/styles/liberty"
+private const val OPENFREEMAP_DARK_STYLE = "https://tiles.openfreemap.org/styles/dark"
 private const val SOURCE_OUTBOUND = "source-outbound"
 private const val SOURCE_RETURN = "source-return"
 private const val SOURCE_START = "source-start"
@@ -148,21 +154,33 @@ private val NavBlue = Color(0xFF007AFF)
 fun ChallengeScreen(
     selectedSteps: Int,
     isRoundTrip: Boolean = true,
+    duelId: String = "",
     viewModel: ChallengeViewModel = viewModel(),
     udviewModel: ProfileViewModel = viewModel(),
+    socialViewModel: SocialViewModel = viewModel(),
     navController: NavController
 ) {
     val context = LocalContext.current
     val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isDark = LocalIsDarkTheme.current
+    val mapStyleUri = if (isDark) OPENFREEMAP_DARK_STYLE else OPENFREEMAP_LIBERTY_STYLE
 
     val userData by udviewModel.userData.collectAsState()
+    val activeDuel by socialViewModel.activeDuel.collectAsState()
     val routePlan by viewModel.routePlan.collectAsState()
     val phase by viewModel.phase.collectAsState()
     val isRouteLoading by viewModel.isRouteLoading.collectAsState()
     val routeError by viewModel.routeError.collectAsState()
     val elapsed by viewModel.elapsedTime.collectAsState()
     val isPaused by viewModel.isPaused.collectAsState()
+    var lastSyncedDuelSteps by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(duelId) {
+        if (duelId.isNotBlank()) {
+            socialViewModel.startActiveDuelListener(duelId)
+        }
+    }
 
     var userLocation by remember { mutableStateOf<LatLng?>(null) }
     var lastLocation by remember { mutableStateOf<LatLng?>(null) }
@@ -204,7 +222,7 @@ fun ChallengeScreen(
                 map.uiSettings.isCompassEnabled = false
                 map.uiSettings.isLogoEnabled = false
                 map.uiSettings.isAttributionEnabled = false
-                map.setStyle(Style.Builder().fromUri(OPENFREEMAP_LIBERTY_STYLE)) { style ->
+                map.setStyle(Style.Builder().fromUri(mapStyleUri)) { style ->
                     // Keep map minimal like Apple Maps: hide cluttered POI icons, keep 3D buildings & streets
                     style.layers.forEach { layer ->
                         if (layer.id.lowercase().contains("poi")) {
@@ -556,6 +574,14 @@ fun ChallengeScreen(
     val estimatedCalories = ((3.5 * 3.5 * userWeightKg / 200.0) * estimatedMinutes).roundToInt()
     val walkedSteps = (totalDistanceWalked / strideMeters).roundToInt()
 
+    // Sync live duel progress to Firestore every >= 15 steps
+    LaunchedEffect(walkedSteps, duelId, phase) {
+        if (duelId.isNotBlank() && phase != ChallengePhase.PREVIEW && walkedSteps - lastSyncedDuelSteps >= 15) {
+            lastSyncedDuelSteps = walkedSteps
+            socialViewModel.updateDuelProgress(duelId, walkedSteps, selectedSteps)
+        }
+    }
+
     val rawProgress = if (totalDistance > 0) {
         (totalDistanceWalked / totalDistance.toDouble()).coerceIn(0.0, 1.0)
     } else 0.0
@@ -777,6 +803,109 @@ fun ChallengeScreen(
                     modifier = Modifier.fillMaxSize(),
                     factory = { mapView }
                 )
+
+                // Simultaneous Live Duel Overlay Tracker Bar
+                val duel = activeDuel
+                if (duelId.isNotBlank() && duel != null && phase != ChallengePhase.PREVIEW) {
+                    val myUid = socialViewModel.currentUid.orEmpty()
+                    val isCreator = duel.creatorUid == myUid
+                    val myDuelSteps = maxOf(walkedSteps, if (isCreator) duel.creatorSteps else duel.opponentSteps)
+                    val oppSteps = if (isCreator) duel.opponentSteps else duel.creatorSteps
+                    val oppName = if (isCreator) duel.opponentName.ifBlank { "Rakip bekleniyor..." } else duel.creatorName
+                    val myRatio = (myDuelSteps.toFloat() / duel.targetSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val oppRatio = (oppSteps.toFloat() / duel.targetSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                        tonalElevation = 4.dp,
+                        shadowElevation = 6.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = null,
+                                        tint = CoralSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "CANLI DÜELLO",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = CoralSecondary
+                                    )
+                                }
+                                Text(
+                                    text = "Hedef: %,d adım".format(duel.targetSteps),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Sen",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = EmeraldPrimary,
+                                    modifier = Modifier.width(44.dp)
+                                )
+                                LinearProgressIndicator(
+                                    progress = { myRatio },
+                                    modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
+                                    color = EmeraldPrimary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                Text(
+                                    text = "%,d".format(myDuelSteps),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = oppName.substringBefore(" ").take(7),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = IndigoTertiary,
+                                    modifier = Modifier.width(44.dp),
+                                    maxLines = 1
+                                )
+                                LinearProgressIndicator(
+                                    progress = { oppRatio },
+                                    modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
+                                    color = IndigoTertiary,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                )
+                                Text(
+                                    text = "%,d".format(oppSteps),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
+                    }
+                }
 
                 // Floating Right Circular Action Buttons (only during active navigation)
                 if (phase != ChallengePhase.PREVIEW) {

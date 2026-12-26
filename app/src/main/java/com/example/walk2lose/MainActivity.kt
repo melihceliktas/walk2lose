@@ -1,13 +1,21 @@
 package com.example.walk2lose
 
 import android.Manifest
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.app.ActivityCompat
+import com.example.walk2lose.data.AppPreferences
+import com.example.walk2lose.data.ThemeMode
 import com.example.walk2lose.ui.theme.Walk2LoseTheme
 import org.maplibre.android.MapLibre
 
@@ -16,13 +24,32 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Initialize MapLibre (no API key required for OpenFreeMap vector tiles)
+        AppPreferences.init(applicationContext)
         MapLibre.getInstance(applicationContext)
 
         enableEdgeToEdge()
         requestLocationPermission()
         setContent {
-            Walk2LoseTheme {
+            val themeMode by AppPreferences.themeMode.collectAsState()
+            val isDark = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+
+            SideEffect {
+                val barStyle = if (isDark) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(
+                    statusBarStyle = barStyle,
+                    navigationBarStyle = barStyle
+                )
+            }
+
+            Walk2LoseTheme(themeMode = themeMode) {
                 AppNavigation()
             }
         }

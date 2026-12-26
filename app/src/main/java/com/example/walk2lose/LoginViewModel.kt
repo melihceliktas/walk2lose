@@ -73,7 +73,21 @@ class LoginViewModel : ViewModel() {
                         )
                         firestore.collection("users").document(uid)
                             .set(userData)
-                            .addOnSuccessListener { onSuccess() }
+                            .addOnSuccessListener {
+                                com.example.walk2lose.social.SocialViewModel.syncPublicProfile(
+                                    userData = UserData(
+                                        firstName = firstName,
+                                        lastName = lastName,
+                                        email = email,
+                                        age = age,
+                                        weight = weight,
+                                        height = height
+                                    ),
+                                    totalSteps = 0,
+                                    totalCalories = 0
+                                )
+                                onSuccess()
+                            }
                             .addOnFailureListener { exception -> onFailure(exception) }
                     } else {
                         onFailure(Exception("UID alınamadı"))

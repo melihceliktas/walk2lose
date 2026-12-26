@@ -25,6 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -32,6 +36,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
@@ -58,10 +63,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import com.example.walk2lose.data.AppPreferences
+import com.example.walk2lose.data.ThemeMode
+import com.example.walk2lose.ui.components.StaggeredEntrance
+import com.example.walk2lose.ui.theme.CoralBright
 import com.example.walk2lose.ui.theme.CoralSecondary
 import com.example.walk2lose.ui.theme.EmeraldBright
 import com.example.walk2lose.ui.theme.EmeraldPrimary
 import com.example.walk2lose.ui.theme.IndigoTertiary
+import com.example.walk2lose.ui.theme.LocalIsDarkTheme
 import kotlin.math.roundToInt
 
 @RequiresApi(Build.VERSION_CODES.O)
@@ -76,6 +86,7 @@ fun MainScreen(
     val userData by viewModel.userData.collectAsState()
     val dailyCalories by viewModel.getTodayCaloriesFlow().collectAsState()
     val dailySteps by viewModel.getTodayStepsFlow().collectAsState()
+    val isDark = LocalIsDarkTheme.current
     var customSteps by remember { mutableFloatStateOf(5000f) }
     var pendingSelectedSteps by remember { mutableStateOf<Int?>(null) }
 
@@ -88,18 +99,17 @@ fun MainScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
-            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Top Header
+        // Top Header with Dark Mode Toggle, Help Guide, and Avatar
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Walk2Lose",
                     style = MaterialTheme.typography.labelLarge,
@@ -111,203 +121,306 @@ fun MainScreen(
                     } else {
                         "Yürümeye Hazır mısın?"
                     },
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )
             }
 
-            Surface(
-                onClick = { navController.navigate("profile") },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(48.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    val initials = buildString {
-                        userData?.firstName?.firstOrNull()?.let { append(it.uppercaseChar()) }
-                        userData?.lastName?.firstOrNull()?.let { append(it.uppercaseChar()) }
+                IconButton(
+                    onClick = {
+                        AppPreferences.setThemeMode(if (isDark) ThemeMode.LIGHT else ThemeMode.DARK)
                     }
-                    if (initials.isNotEmpty()) {
-                        Text(
-                            text = initials,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = "Profil",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                ) {
+                    Icon(
+                        imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
+                        contentDescription = "Tema Değiştir",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                IconButton(
+                    onClick = { navController.navigate("onboarding?fromProfile=true") }
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = "Nasıl Kullanılır",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Surface(
+                    onClick = { navController.navigate("profile") },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        val initials = buildString {
+                            userData?.firstName?.firstOrNull()?.let { append(it.uppercaseChar()) }
+                            userData?.lastName?.firstOrNull()?.let { append(it.uppercaseChar()) }
+                        }
+                        if (initials.isNotEmpty()) {
+                            Text(
+                                text = initials,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = "Profil",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
                 }
             }
         }
 
         // Today's Hero Summary Card
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(EmeraldPrimary, EmeraldBright)
-                    )
-                )
-                .padding(20.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(
-                    text = "Bugünkü Özet",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White.copy(alpha = 0.85f)
-                )
+        StaggeredEntrance(index = 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(listOf(EmeraldPrimary, EmeraldBright)))
+                    .padding(20.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Bugünkü Özet",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White.copy(alpha = 0.88f)
+                        )
+                        Surface(
+                            onClick = { navController.navigate("duels") },
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.White.copy(alpha = 0.22f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Bolt,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Canlı Düello",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    HeroMetric(
-                        label = "Adım",
-                        value = "%,d".format(dailySteps),
-                        modifier = Modifier.weight(1f)
-                    )
-                    HeroMetric(
-                        label = "Kalori",
-                        value = "$dailyCalories kcal",
-                        modifier = Modifier.weight(1f)
-                    )
-                    HeroMetric(
-                        label = "Kilo",
-                        value = if ((userData?.weight ?: 0) > 0) "${userData?.weight} kg" else "--",
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        HeroMetric(
+                            label = "Adım",
+                            value = "%,d".format(dailySteps),
+                            modifier = Modifier.weight(1f)
+                        )
+                        HeroMetric(
+                            label = "Kalori",
+                            value = "$dailyCalories kcal",
+                            modifier = Modifier.weight(1f)
+                        )
+                        HeroMetric(
+                            label = "Kilo",
+                            value = if ((userData?.weight ?: 0) > 0) "${userData?.weight} kg" else "--",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
 
         // Preset Challenges Section
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                text = "Hızlı Challenge Seç",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+        StaggeredEntrance(index = 1) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Hızlı Challenge Seç",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
 
-            ChallengePresetCard(
-                title = "3.000 Adım",
-                subtitle = "Hızlı Isınma Turu",
-                steps = 3000,
-                strideMeters = strideMeters,
-                weightKg = userWeight,
-                accentColor = EmeraldPrimary,
-                imageRes = R.drawable.ic_oneshoe,
-                onClick = { pendingSelectedSteps = 3000 }
-            )
+                ChallengePresetCard(
+                    title = "3.000 Adım",
+                    subtitle = "Hızlı Isınma Turu",
+                    steps = 3000,
+                    strideMeters = strideMeters,
+                    weightKg = userWeight,
+                    accentColor = EmeraldPrimary,
+                    imageRes = R.drawable.ic_oneshoe,
+                    onClick = { pendingSelectedSteps = 3000 }
+                )
 
-            ChallengePresetCard(
-                title = "6.000 Adım",
-                subtitle = "Günlük Yağ Yakımı",
-                steps = 6000,
-                strideMeters = strideMeters,
-                weightKg = userWeight,
-                accentColor = CoralSecondary,
-                imageRes = R.drawable.ic_duoshoe,
-                onClick = { pendingSelectedSteps = 6000 }
-            )
+                ChallengePresetCard(
+                    title = "6.000 Adım",
+                    subtitle = "Günlük Yağ Yakımı",
+                    steps = 6000,
+                    strideMeters = strideMeters,
+                    weightKg = userWeight,
+                    accentColor = CoralSecondary,
+                    imageRes = R.drawable.ic_duoshoe,
+                    onClick = { pendingSelectedSteps = 6000 }
+                )
 
-            ChallengePresetCard(
-                title = "10.000 Adım",
-                subtitle = "Tam Gün Hedefi",
-                steps = 10000,
-                strideMeters = strideMeters,
-                weightKg = userWeight,
-                accentColor = IndigoTertiary,
-                imageRes = R.drawable.ic_tripleshoe,
-                onClick = { pendingSelectedSteps = 10000 }
-            )
+                ChallengePresetCard(
+                    title = "10.000 Adım",
+                    subtitle = "Tam Gün Hedefi",
+                    steps = 10000,
+                    strideMeters = strideMeters,
+                    weightKg = userWeight,
+                    accentColor = IndigoTertiary,
+                    imageRes = R.drawable.ic_tripleshoe,
+                    onClick = { pendingSelectedSteps = 10000 }
+                )
+            }
         }
 
         // Custom Step Goal Card
-        val roundedCustomSteps = (customSteps / 500f).roundToInt() * 500
-        val customKm = (roundedCustomSteps * strideMeters) / 1000.0
-        val customMinutes = (customKm / 4.8 * 60).roundToInt()
-        val customKcal = ((3.5 * 3.5 * userWeight / 200.0) * customMinutes).roundToInt()
+        StaggeredEntrance(index = 2) {
+            val roundedCustomSteps = (customSteps / 500f).roundToInt() * 500
+            val customKm = (roundedCustomSteps * strideMeters) / 1000.0
+            val customMinutes = (customKm / 4.8 * 60).roundToInt()
+            val customKcal = ((3.5 * 3.5 * userWeight / 200.0) * customMinutes).roundToInt()
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 2.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(
-                        text = "Özel Hedef Belirle",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "%,d adım".format(roundedCustomSteps),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            text = "Özel Hedef Belirle",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "%,d adım".format(roundedCustomSteps),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Slider(
+                        value = customSteps,
+                        onValueChange = { customSteps = it },
+                        valueRange = 1000f..15000f,
+                        steps = 27,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+
+                    Text(
+                        text = "≈ %.1f km  •  ~%d dk  •  ~%d kcal".format(customKm, customMinutes, customKcal),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Button(
+                        onClick = { pendingSelectedSteps = roundedCustomSteps },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Rota Oluştur ve Başla",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                     }
                 }
+            }
+        }
 
-                Slider(
-                    value = customSteps,
-                    onValueChange = { customSteps = it },
-                    valueRange = 1000f..15000f,
-                    steps = 27,
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-
-                Text(
-                    text = "≈ %.1f km  •  ~%d dk  •  ~%d kcal".format(customKm, customMinutes, customKcal),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Button(
-                    onClick = { pendingSelectedSteps = roundedCustomSteps },
+        // Social Quick Banner
+        StaggeredEntrance(index = 3) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { navController.navigate("duels") },
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Transparent
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        .background(Brush.linearGradient(listOf(CoralSecondary, CoralBright)))
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Default.LocationOn,
+                        imageVector = Icons.Default.Bolt,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        tint = Color.White,
+                        modifier = Modifier.size(30.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Rota Oluştur ve Başla",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Arkadaşınla Aynı Anda Yarış",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Canlı düello oluştur, sohbet et ve skorunu paylaş",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.9f)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = Color.White
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(12.dp))
     }
 
     // Route Type Picker Bottom Sheet (One-Way vs Round-Trip)

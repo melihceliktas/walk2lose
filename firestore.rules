@@ -4,25 +4,33 @@ rules_version = '2';
 // Assumed Data Model
 // ===============================================================
 //
-// Collection: users
+// Collection: users (PRIVATE - owner only, contains email PII)
 // Document ID: {userId} (must match Firebase Auth UID)
-// Fields:
-//   - uid: string (optional, immutable, must equal request.auth.uid)
-//   - firstName: string (required, 1..100 chars)
-//   - lastName: string (required, 1..100 chars)
-//   - email: string (required, valid email format, <= 254 chars)
-//   - age: number (required, 0..150)
-//   - height: number (required, 0..300 cm)
-//   - weight: number (required, 0..500 kg)
-//   - caloriesBurned: number (optional, 0..100000)
-//   - createdAt: timestamp (optional, immutable once set)
+// Fields: uid?, firstName, lastName, email, age, height, weight, caloriesBurned?, createdAt?
 //
-// Subcollection: users/{userId}/dailyStats
+// Subcollection: users/{userId}/dailyStats (PRIVATE - owner only)
 // Document ID: {statId} (epoch milliseconds string)
-// Fields:
-//   - steps: number (required, 0..500000)
-//   - caloriesBurned: number (required, 0..100000)
-//   - date: number (optional, >= 0)
+// Fields: steps, caloriesBurned, date?
+//
+// Collection: public_profiles (NO PII - readable by signed-in walkers)
+// Document ID: {userId} (must match Firebase Auth UID)
+// Fields: uid, displayName, initials, totalSteps, totalCalories
+//
+// Collection: social_posts (community workout feed)
+// Document ID: {postId}
+// Fields: id, authorUid, authorName, authorInitials, steps, calories, duration,
+//         distanceKm, routeMode, caption, likedBy (list<string>), createdAtMillis
+//
+// Collection: duel_challenges (simultaneous head-to-head step duels)
+// Document ID: {duelId}
+// Fields: id, creatorUid, creatorName, opponentUid, opponentName, targetSteps,
+//         isRoundTrip, status ('open'|'active'|'completed'|'cancelled'),
+//         creatorSteps, opponentSteps, winnerUid, createdAtMillis
+//
+// Collection: chat_rooms/{roomId}/messages (global_lounge & dm_{uidA}_{uidB})
+// Document ID: {msgId}
+// Fields: id, senderUid, senderName, text, type ('text'|'duel_invite'),
+//         duelId, targetSteps, createdAtMillis
 //
 // ===============================================================
 
@@ -67,15 +75,8 @@ service cloud.firestore {
 
     function isValidUser(data) {
       return hasOnlyAllowedFields([
-          'uid',
-          'firstName',
-          'lastName',
-          'email',
-          'age',
-          'height',
-          'weight',
-          'caloriesBurned',
-          'createdAt'
+          'uid', 'firstName', 'lastName', 'email',
+          'age', 'height', 'weight', 'caloriesBurned', 'createdAt'
         ]) &&
         hasRequiredFields(['firstName', 'lastName', 'email', 'age', 'height', 'weight']) &&
         data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 100 &&
@@ -95,6 +96,92 @@ service cloud.firestore {
         data.steps is number && data.steps >= 0 && data.steps <= 500000 &&
         data.caloriesBurned is number && data.caloriesBurned >= 0 && data.caloriesBurned <= 100000 &&
         (!('date' in data) || (data.date is number && data.date >= 0));
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return hasOnlyAllowedFields(['uid', 'displayName', 'initials', 'totalSteps', 'totalCalories']) &&
+        hasRequiredFields(['uid', 'displayName', 'initials', 'totalSteps', 'totalCalories']) &&
+        data.uid is string && data.uid == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4 &&
+        data.totalSteps is number && data.totalSteps >= 0 && data.totalSteps <= 50000000 &&
+        data.totalCalories is number && data.totalCalories >= 0 && data.totalCalories <= 10000000;
+    }
+
+    function isValidSocialPost(data) {
+      return hasOnlyAllowedFields([
+          'id', 'authorUid', 'authorName', 'authorInitials',
+          'steps', 'calories', 'duration', 'distanceKm',
+          'routeMode', 'caption', 'likedBy', 'createdAtMillis'
+        ]) &&
+        hasRequiredFields([
+          'id', 'authorUid', 'authorName', 'authorInitials',
+          'steps', 'calories', 'duration', 'distanceKm',
+          'routeMode', 'caption', 'likedBy', 'createdAtMillis'
+        ]) &&
+        data.id is string && data.id.size() <= 100 &&
+        data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+        data.authorInitials is string && data.authorInitials.size() >= 1 && data.authorInitials.size() <= 4 &&
+        data.steps is number && data.steps >= 0 && data.steps <= 500000 &&
+        data.calories is number && data.calories >= 0 && data.calories <= 100000 &&
+        data.duration is string && data.duration.size() <= 20 &&
+        data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 500 &&
+        data.routeMode is string && data.routeMode.size() <= 40 &&
+        data.caption is string && data.caption.size() <= 280 &&
+        data.likedBy is list && data.likedBy.size() <= 500 &&
+        data.createdAtMillis is number && data.createdAtMillis >= 0;
+    }
+
+    function isValidDuel(data) {
+      return hasOnlyAllowedFields([
+          'id', 'creatorUid', 'creatorName', 'opponentUid', 'opponentName',
+          'targetSteps', 'isRoundTrip', 'status', 'creatorSteps',
+          'opponentSteps', 'winnerUid', 'createdAtMillis'
+        ]) &&
+        hasRequiredFields([
+          'id', 'creatorUid', 'creatorName', 'opponentUid', 'opponentName',
+          'targetSteps', 'isRoundTrip', 'status', 'creatorSteps',
+          'opponentSteps', 'winnerUid', 'createdAtMillis'
+        ]) &&
+        data.id is string && data.id.size() <= 100 &&
+        data.creatorUid is string && data.creatorUid.size() >= 1 && data.creatorUid.size() <= 128 &&
+        data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80 &&
+        data.opponentUid is string && data.opponentUid.size() <= 128 &&
+        data.opponentName is string && data.opponentName.size() <= 80 &&
+        data.targetSteps is number && data.targetSteps >= 500 && data.targetSteps <= 100000 &&
+        data.isRoundTrip is bool &&
+        data.status in ['open', 'active', 'completed', 'cancelled'] &&
+        data.creatorSteps is number && data.creatorSteps >= 0 && data.creatorSteps <= 500000 &&
+        data.opponentSteps is number && data.opponentSteps >= 0 && data.opponentSteps <= 500000 &&
+        data.winnerUid is string && data.winnerUid.size() <= 128 &&
+        data.createdAtMillis is number && data.createdAtMillis >= 0;
+    }
+
+    function isChatParticipant(roomId) {
+      return isAuthenticated() && (
+        roomId == 'global_lounge' ||
+        (roomId.matches("^dm_.+_.+$") && roomId.matches(".*" + request.auth.uid + ".*"))
+      );
+    }
+
+    function isValidChatMessage(data) {
+      return hasOnlyAllowedFields([
+          'id', 'senderUid', 'senderName', 'text', 'type',
+          'duelId', 'targetSteps', 'createdAtMillis'
+        ]) &&
+        hasRequiredFields([
+          'id', 'senderUid', 'senderName', 'text', 'type',
+          'duelId', 'targetSteps', 'createdAtMillis'
+        ]) &&
+        data.id is string && data.id.size() <= 100 &&
+        data.senderUid is string && data.senderUid == request.auth.uid &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+        data.type in ['text', 'duel_invite'] &&
+        data.duelId is string && data.duelId.size() <= 100 &&
+        data.targetSteps is number && data.targetSteps >= 0 && data.targetSteps <= 100000 &&
+        data.createdAtMillis is number && data.createdAtMillis >= 0;
     }
 
     // ===============================================================
@@ -119,6 +206,60 @@ service cloud.firestore {
         allow create, update: if isOwner(userId) &&
           isValidDailyStats(request.resource.data);
         allow delete: if isOwner(userId);
+      }
+    }
+
+    match /public_profiles/{userId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isOwner(userId) &&
+        isValidPublicProfile(request.resource.data, userId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /social_posts/{postId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.authorUid == request.auth.uid &&
+        isValidSocialPost(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidSocialPost(request.resource.data) &&
+        request.resource.data.authorUid == resource.data.authorUid &&
+        request.resource.data.createdAtMillis == resource.data.createdAtMillis &&
+        (
+          request.auth.uid == resource.data.authorUid ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likedBy'])
+        );
+      allow delete: if isAuthenticated() && request.auth.uid == resource.data.authorUid;
+    }
+
+    match /duel_challenges/{duelId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.creatorUid == request.auth.uid &&
+        isValidDuel(request.resource.data);
+      allow update: if isAuthenticated() &&
+        isValidDuel(request.resource.data) &&
+        request.resource.data.creatorUid == resource.data.creatorUid &&
+        request.resource.data.createdAtMillis == resource.data.createdAtMillis &&
+        (
+          request.auth.uid == resource.data.creatorUid ||
+          request.auth.uid == resource.data.opponentUid ||
+          (resource.data.status == 'open' &&
+            (resource.data.opponentUid == '' || resource.data.opponentUid == request.auth.uid) &&
+            request.resource.data.opponentUid == request.auth.uid)
+        );
+      allow delete: if isAuthenticated() && request.auth.uid == resource.data.creatorUid;
+    }
+
+    match /chat_rooms/{roomId} {
+      allow read: if isChatParticipant(roomId);
+      match /messages/{msgId} {
+        allow read: if isChatParticipant(roomId);
+        allow create: if isChatParticipant(roomId) &&
+          isValidChatMessage(request.resource.data);
+        allow update: if false;
+        allow delete: if isChatParticipant(roomId) &&
+          request.auth.uid == resource.data.senderUid;
       }
     }
 
