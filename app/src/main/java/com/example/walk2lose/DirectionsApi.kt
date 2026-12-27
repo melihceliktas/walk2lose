@@ -86,11 +86,12 @@ object OsrmClient {
         targetSteps: Int,
         strideMeters: Double = 0.72,
         isRoundTrip: Boolean = true,
-        maxAttempts: Int = 6
+        strictTolerance: Boolean = false,
+        maxAttempts: Int = if (strictTolerance) 9 else 6
     ): ChallengeRoutePlan? = withContext(Dispatchers.IO) {
         val targetTotalMeters = targetSteps * strideMeters
         val oneWayMeters = if (isRoundTrip) targetTotalMeters / 2.0 else targetTotalMeters
-        val toleranceMeters = targetTotalMeters * 0.15
+        val toleranceMeters = targetTotalMeters * if (strictTolerance) 0.06 else 0.15
 
         val baseAngle = Random.nextDouble(0.0, 2.0 * Math.PI)
         var bestPlan: ChallengeRoutePlan? = null

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.os.Build
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
@@ -54,7 +55,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
@@ -113,6 +113,9 @@ import androidx.navigation.NavController
 import com.example.walk2lose.social.DuelMapMarkerHelper
 import com.example.walk2lose.social.SocialViewModel
 import com.example.walk2lose.social.buildDirectRoomId
+import com.example.walk2lose.tracking.RouteMath
+import com.example.walk2lose.tracking.WalkTrackingRepository
+import com.example.walk2lose.tracking.WalkTrackingService
 import com.example.walk2lose.ui.components.ResponsiveContentContainer
 import com.example.walk2lose.ui.components.UserAvatar
 import com.example.walk2lose.ui.components.rememberAdaptiveWindowInfo
@@ -125,6 +128,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.delay
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -306,13 +310,33 @@ fun ChallengeScreen(
         }
     }
 
-    var userLocation by remember { mutableStateOf<LatLng?>(null) }
+    val trackingState by WalkTrackingRepository.state.collectAsState()
+    val sessionKey = remember(duelId, selectedSteps, isRoundTrip) {
+        if (duelId.isNotBlank()) "duel_$duelId" else "solo_${selectedSteps}_$isRoundTrip"
+    }
+    val isServiceTrackingThisSession = trackingState.isRunning && trackingState.sessionKey == sessionKey
+
+    var rawUserLocation by remember { mutableStateOf<LatLng?>(null) }
     var lastLocation by remember { mutableStateOf<LatLng?>(null) }
     var totalDistanceWalked by remember { mutableDoubleStateOf(0.0) }
     var is3dFollowMode by rememberSaveable { mutableStateOf(true) }
     var controlsExpanded by rememberSaveable { mutableStateOf(false) }
     var showFinishDialog by remember { mutableStateOf(false) }
     var hasCompleted by remember { mutableStateOf(false) }
+    var isReroutingOffRoute by remember { mutableStateOf(false) }
+
+    val userLocation = if (isServiceTrackingThisSession) {
+        trackingState.currentLocation ?: rawUserLocation
+    } else {
+        rawUserLocation
+    }
+
+    // Keep local distance mirror in sync with foreground service so background walks persist
+    LaunchedEffect(trackingState.distanceWalkedMeters, isServiceTrackingThisSession) {
+        if (isServiceTrackingThisSession && trackingState.distanceWalkedMeters > totalDistanceWalked) {
+            totalDistanceWalked = trackingState.distanceWalkedMeters
+        }
+    }
 
     var mapLibreMap by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapStyleReady by remember { mutableStateOf(false) }
@@ -540,14 +564,18 @@ fun ChallengeScreen(
         viewModel.resetTimer()
     }
 
-    // Location updates (only accumulate walked distance once challenge is ACTIVE)
+    // Location updates (only accumulate locally if ForegroundService is not running)
     DisposableEffect(lifecycleOwner) {
         val locationCallback = object : LocationCallback() {
             override fun onLocationResult(locationResult: LocationResult) {
                 locationResult.locations.lastOrNull()?.let { location ->
                     val newPoint = LatLng(location.latitude, location.longitude)
                     val previous = lastLocation
-                    if (phase != ChallengePhase.PREVIEW &&
+                    val serviceActive = WalkTrackingRepository.state.value.let {
+                        it.isRunning && it.sessionKey == sessionKey
+                    }
+                    if (!serviceActive &&
+                        phase != ChallengePhase.PREVIEW &&
                         !isPaused &&
                         previous != null &&
                         (!location.hasAccuracy() || location.accuracy <= 35f)
@@ -558,7 +586,7 @@ fun ChallengeScreen(
                         }
                     }
                     lastLocation = newPoint
-                    userLocation = newPoint
+                    rawUserLocation = newPoint
                 }
             }
         }
@@ -566,6 +594,7 @@ fun ChallengeScreen(
         val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 4000L)
             .setMinUpdateIntervalMillis(2000L)
             .build()
+        val currentLocationCts = CancellationTokenSource()
 
         if (ContextCompat.checkSelfPermission(
                 context,
@@ -573,10 +602,28 @@ fun ChallengeScreen(
             ) == PackageManager.PERMISSION_GRANTED
         ) {
             fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
-                if (loc != null && userLocation == null) {
+                if (loc != null &&
+                    rawUserLocation == null &&
+                    RouteMath.isFreshLocationFix(
+                        ageMillis = (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000L,
+                        accuracyMeters = if (loc.hasAccuracy()) loc.accuracy else null
+                    )
+                ) {
                     val initial = LatLng(loc.latitude, loc.longitude)
-                    userLocation = initial
+                    rawUserLocation = initial
                     lastLocation = initial
+                } else if (rawUserLocation == null) {
+                    // Reject stale cached fix and request a fresh high-accuracy GPS fix
+                    fusedLocationClient.getCurrentLocation(
+                        Priority.PRIORITY_HIGH_ACCURACY,
+                        currentLocationCts.token
+                    ).addOnSuccessListener { freshLoc ->
+                        if (freshLoc != null && rawUserLocation == null) {
+                            val freshPoint = LatLng(freshLoc.latitude, freshLoc.longitude)
+                            rawUserLocation = freshPoint
+                            lastLocation = freshPoint
+                        }
+                    }
                 }
             }
             fusedLocationClient.requestLocationUpdates(
@@ -587,15 +634,22 @@ fun ChallengeScreen(
         }
 
         onDispose {
+            currentLocationCts.cancel()
             fusedLocationClient.removeLocationUpdates(locationCallback)
         }
     }
 
-    // Generate street-snapped route once GPS fix arrives
+    // Generate street-snapped route once GPS fix arrives (tighter ±6% tolerance for fair duels)
     LaunchedEffect(userLocation) {
         val origin = userLocation
         if (origin != null && routePlan == null && !isRouteLoading && routeError == null) {
-            viewModel.generateRoute(origin, selectedSteps, userHeightCm, isRoundTrip)
+            viewModel.generateRoute(
+                origin = origin,
+                selectedSteps = selectedSteps,
+                heightCm = userHeightCm,
+                isRoundTrip = isRoundTrip,
+                strictTolerance = duelId.isNotBlank()
+            )
         }
     }
 
@@ -797,13 +851,40 @@ fun ChallengeScreen(
         }
     }
 
+    val effectiveDistanceWalked = if (isServiceTrackingThisSession) {
+        maxOf(totalDistanceWalked, trackingState.distanceWalkedMeters)
+    } else {
+        totalDistanceWalked
+    }
+    val effectiveElapsed = if (isServiceTrackingThisSession) {
+        maxOf(elapsed, trackingState.elapsedSeconds)
+    } else {
+        elapsed
+    }
+
     val totalDistance = routePlan?.totalDistanceMeters ?: (selectedSteps * strideMeters).roundToInt()
     val totalDurationSec = routePlan?.totalDurationSeconds ?: ((totalDistance / 1.33).roundToInt())
-    val remainingMeters = (totalDistance - totalDistanceWalked.roundToInt()).coerceAtLeast(0)
+    val remainingMeters = (totalDistance - effectiveDistanceWalked.roundToInt()).coerceAtLeast(0)
     val estimatedMinutes = (totalDurationSec / 60).coerceAtLeast(1)
-    val estimatedCalories = ((3.5 * 3.5 * userWeightKg / 200.0) * estimatedMinutes).roundToInt()
-    val walkedSteps = (totalDistanceWalked / strideMeters).roundToInt()
-    val liveCalories = ((3.5 * 3.5 * userWeightKg / 200.0) * (elapsed / 60.0).coerceAtLeast(1.0)).roundToInt()
+    val estimatedCalories = RouteMath.estimateCalories(userWeightKg, estimatedMinutes * 60)
+    val gpsDerivedSteps = (effectiveDistanceWalked / strideMeters).roundToInt()
+    val walkedSteps = RouteMath.fuseWalkedSteps(
+        gpsSteps = gpsDerivedSteps,
+        sensorDeltaSteps = if (isServiceTrackingThisSession) trackingState.sensorStepsDelta else 0
+    )
+    val liveCalories = RouteMath.estimateCalories(userWeightKg, effectiveElapsed)
+
+    val activeLegPoints = remember(routePlan, phase) {
+        val plan = routePlan ?: return@remember emptyList()
+        if (phase == ChallengePhase.ACTIVE_RETURN) plan.returnPoints else plan.outboundPoints
+    }
+    val distanceFromRouteMeters = remember(userLocation, activeLegPoints, phase) {
+        val loc = userLocation ?: return@remember 0f
+        if (phase == ChallengePhase.PREVIEW || activeLegPoints.size < 2) return@remember 0f
+        RouteMath.distanceToPolylineMeters(loc, activeLegPoints)
+    }
+    val isUserOffRoute = phase != ChallengePhase.PREVIEW &&
+        distanceFromRouteMeters > RouteMath.DEFAULT_OFF_ROUTE_THRESHOLD_METERS
 
     // Resume walked distance from Firestore if re-entering an already-started active duel
     var hasResumedDuelSteps by remember(duelId) { mutableStateOf(false) }
@@ -812,9 +893,13 @@ fun ChallengeScreen(
         if (!hasResumedDuelSteps && duelId.isNotBlank() && duel.id == duelId && duel.status == "active") {
             hasResumedDuelSteps = true
             val savedSteps = if (duel.creatorUid == myUid) duel.creatorSteps else duel.opponentSteps
-            if (savedSteps > 0 && totalDistanceWalked == 0.0) {
-                totalDistanceWalked = savedSteps * strideMeters
+            if (savedSteps > 0 && effectiveDistanceWalked == 0.0) {
+                val seededMeters = savedSteps * strideMeters
+                totalDistanceWalked = seededMeters
                 lastSyncedDuelSteps = savedSteps
+                if (isServiceTrackingThisSession) {
+                    WalkTrackingService.seedDistance(context, seededMeters)
+                }
             }
         }
     }
@@ -835,30 +920,29 @@ fun ChallengeScreen(
                 duelId = duelId,
                 currentSteps = walkedSteps,
                 targetSteps = selectedSteps,
-                durationSec = elapsed,
+                durationSec = effectiveElapsed,
                 calories = liveCalories
             )
         }
     }
 
     val rawProgress = if (totalDistance > 0) {
-        (totalDistanceWalked / totalDistance.toDouble()).coerceIn(0.0, 1.0)
+        (effectiveDistanceWalked / totalDistance.toDouble()).coerceIn(0.0, 1.0)
     } else 0.0
     val animatedProgress by animateFloatAsState(targetValue = rawProgress.toFloat(), label = "progress")
 
-    val minutes = elapsed / 60
-    val seconds = elapsed % 60
-    val formattedDuration = String.format("%02d:%02d", minutes, seconds)
+    val formattedDuration = RouteMath.formatDurationClock(effectiveElapsed)
 
     fun finishAndNavigate(finalSteps: Int, markWinnerIfUnset: Boolean) {
         if (hasCompleted) return
         hasCompleted = true
-        val caloriesBurned = ((3.5 * 3.5 * userWeightKg / 200.0) * (elapsed / 60.0).coerceAtLeast(1.0)).roundToInt()
+        WalkTrackingService.stop(context)
+        val caloriesBurned = RouteMath.estimateCalories(userWeightKg, effectiveElapsed)
         if (duelId.isNotBlank()) {
             socialViewModel.completeDuelForPlayer(
                 duelId = duelId,
                 finalSteps = finalSteps,
-                durationSec = elapsed.coerceAtLeast(1),
+                durationSec = effectiveElapsed.coerceAtLeast(1),
                 calories = caloriesBurned,
                 targetSteps = selectedSteps,
                 markWinnerIfUnset = markWinnerIfUnset
@@ -1107,15 +1191,11 @@ fun ChallengeScreen(
                 if (duelId.isNotBlank() && duel != null && duel.status != "pending" && phase != ChallengePhase.PREVIEW) {
                     val myDuelSteps = maxOf(walkedSteps, if (isDuelCreator) duel.creatorSteps else duel.opponentSteps)
                     val oppSteps = if (isDuelCreator) duel.opponentSteps else duel.creatorSteps
-                    val targetMyRatio = (myDuelSteps.toFloat() / duel.targetSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val targetOppRatio = (oppSteps.toFloat() / duel.targetSteps.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val animatedMyRatio by animateFloatAsState(targetValue = targetMyRatio, label = "myDuelBar")
-                    val animatedOppRatio by animateFloatAsState(targetValue = targetOppRatio, label = "oppDuelBar")
                     val liveDistanceText = remember(userLocation, opponentLocation, duel.shareLocation) {
                         when {
                             !duel.shareLocation -> "Konum paylaşımı kapalı"
                             userLocation != null && opponentLocation != null -> {
-                                val dist = calculateDistance(userLocation!!, opponentLocation)
+                                val dist = calculateDistance(userLocation, opponentLocation)
                                 if (dist >= 1000f) "%.2f km uzakta • Canlı".format(dist / 1000f)
                                 else "%d m uzakta • Canlı".format(dist.roundToInt())
                             }
@@ -1125,118 +1205,41 @@ fun ChallengeScreen(
                     val oppInitials = opponentProfile?.initials?.ifBlank { opponentName.take(1).uppercase() }
                         ?: opponentName.take(1).uppercase()
 
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .widthIn(max = 520.dp)
-                            .fillMaxWidth()
-                            .displayCutoutPadding()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                        tonalElevation = 4.dp,
-                        shadowElevation = 6.dp
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (duel.status == "completed") Icons.Default.EmojiEvents else Icons.Default.Bolt,
-                                        contentDescription = null,
-                                        tint = if (duel.status == "completed") Color(0xFFF59E0B) else CoralSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = if (duel.status == "completed") {
-                                            if (duel.winnerUid == myUid) "KAZANDIN!" else "$opponentName KAZANDI"
-                                        } else "CANLI DÜELLO",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = if (duel.status == "completed") EmeraldPrimary else CoralSecondary,
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = liveDistanceText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (opponentLocation != null) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                    LiveDuelOverlayCard(
+                        duel = duel,
+                        myUid = myUid,
+                        myPhotoBase64 = myPhotoBase64,
+                        myInitials = myInitials,
+                        myDuelSteps = myDuelSteps,
+                        oppName = opponentName,
+                        oppPhotoBase64 = opponentProfile?.photoBase64.orEmpty(),
+                        oppInitials = oppInitials,
+                        oppSteps = oppSteps,
+                        liveDistanceText = liveDistanceText,
+                        hasOpponentLocation = opponentLocation != null,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                UserAvatar(
-                                    photoBase64 = myPhotoBase64,
-                                    initials = myInitials,
-                                    size = 22.dp
-                                )
-                                Text(
-                                    text = "Sen",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = EmeraldPrimary,
-                                    modifier = Modifier.width(42.dp),
-                                    maxLines = 1
-                                )
-                                LinearProgressIndicator(
-                                    progress = { animatedMyRatio },
-                                    modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
-                                    color = EmeraldPrimary,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    drawStopIndicator = {}
-                                )
-                                Text(
-                                    text = "%,d".format(myDuelSteps),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                UserAvatar(
-                                    photoBase64 = opponentProfile?.photoBase64.orEmpty(),
-                                    initials = oppInitials,
-                                    size = 22.dp
-                                )
-                                Text(
-                                    text = opponentName.substringBefore(" ").take(7),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = CoralSecondary,
-                                    modifier = Modifier.width(42.dp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                LinearProgressIndicator(
-                                    progress = { animatedOppRatio },
-                                    modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
-                                    color = CoralSecondary,
-                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    drawStopIndicator = {}
-                                )
-                                Text(
-                                    text = "%,d".format(oppSteps),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                                )
+                // Off-Route Warning Banner with 1-tap street reroute
+                OffRouteBanner(
+                    visible = isUserOffRoute,
+                    distanceFromRouteMeters = distanceFromRouteMeters,
+                    isRerouting = isReroutingOffRoute,
+                    onRerouteClick = {
+                        val loc = userLocation ?: return@OffRouteBanner
+                        isReroutingOffRoute = true
+                        viewModel.rerouteFromCurrentPosition(loc) { ok ->
+                            isReroutingOffRoute = false
+                            if (ok) {
+                                Toast.makeText(context, "Rota bulunduğun yerden yenilendi", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Rota yenilenemedi, tekrar dene", Toast.LENGTH_SHORT).show()
                             }
                         }
-                    }
-                }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
 
                 // Floating Right Circular Action Buttons (only during active navigation)
                 if (phase != ChallengePhase.PREVIEW) {
@@ -1424,7 +1427,13 @@ fun ChallengeScreen(
                                     OutlinedButton(
                                         onClick = {
                                             userLocation?.let { loc ->
-                                                viewModel.rerollRoute(loc, selectedSteps, userHeightCm, isRoundTrip)
+                                                viewModel.rerollRoute(
+                                                    origin = loc,
+                                                    selectedSteps = selectedSteps,
+                                                    heightCm = userHeightCm,
+                                                    isRoundTrip = isRoundTrip,
+                                                    strictTolerance = duelId.isNotBlank()
+                                                )
                                             }
                                         },
                                         modifier = Modifier
@@ -1449,6 +1458,13 @@ fun ChallengeScreen(
                                         onClick = {
                                             is3dFollowMode = true
                                             viewModel.acceptRoute()
+                                            WalkTrackingService.start(
+                                                context = context,
+                                                sessionKey = sessionKey,
+                                                initialDistanceMeters = effectiveDistanceWalked,
+                                                strideMeters = strideMeters,
+                                                targetSteps = selectedSteps
+                                            )
                                         },
                                         modifier = Modifier
                                             .weight(1.25f)
@@ -1579,7 +1595,12 @@ fun ChallengeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     OutlinedButton(
-                                        onClick = { viewModel.togglePause() },
+                                        onClick = {
+                                            val willPause = !isPaused
+                                            viewModel.togglePause()
+                                            if (willPause) WalkTrackingService.pause(context)
+                                            else WalkTrackingService.resume(context)
+                                        },
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(48.dp),
@@ -1676,7 +1697,15 @@ fun ChallengeScreen(
                             }
                             Button(
                                 onClick = {
-                                    userLocation?.let { viewModel.rerollRoute(it, selectedSteps, userHeightCm, isRoundTrip) }
+                                    userLocation?.let {
+                                        viewModel.rerollRoute(
+                                            origin = it,
+                                            selectedSteps = selectedSteps,
+                                            heightCm = userHeightCm,
+                                            isRoundTrip = isRoundTrip,
+                                            strictTolerance = duelId.isNotBlank()
+                                        )
+                                    }
                                 }
                             ) {
                                 Text("Tekrar Dene")
@@ -1699,12 +1728,13 @@ fun ChallengeScreen(
                 Button(
                     onClick = {
                         showFinishDialog = false
-                        val caloriesBurned = ((3.5 * 3.5 * userWeightKg / 200.0) * (elapsed / 60.0)).roundToInt()
+                        WalkTrackingService.stop(context)
+                        val caloriesBurned = RouteMath.estimateCalories(userWeightKg, effectiveElapsed)
                         udviewModel.updateCaloriesBurned(caloriesBurned)
                         udviewModel.saveDailyStats(walkedSteps, caloriesBurned)
                         viewModel.stopTimer()
                         navController.navigate("incomplete/$walkedSteps/$caloriesBurned/$formattedDuration") {
-                            popUpTo("challenge/$selectedSteps/$isRoundTrip") { inclusive = true }
+                            popUpTo("challenge/{steps}/{isRoundTrip}?duelId={duelId}") { inclusive = true }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CoralSecondary)

@@ -44,10 +44,11 @@ class ChallengeViewModel : ViewModel() {
         origin: LatLng,
         selectedSteps: Int,
         heightCm: Int,
-        isRoundTrip: Boolean = true
+        isRoundTrip: Boolean = true,
+        strictTolerance: Boolean = false
     ) {
         if (routeJob?.isActive == true) return
-        val strideMeters = if (heightCm in 120..230) (heightCm * 0.414) / 100.0 else 0.72
+        val strideMeters = com.example.walk2lose.tracking.RouteMath.calculateStrideMeters(heightCm)
         routeJob = viewModelScope.launch {
             _isRouteLoading.value = true
             _routeError.value = null
@@ -59,7 +60,8 @@ class ChallengeViewModel : ViewModel() {
                     origin = origin,
                     targetSteps = selectedSteps,
                     strideMeters = strideMeters,
-                    isRoundTrip = isRoundTrip
+                    isRoundTrip = isRoundTrip,
+                    strictTolerance = strictTolerance
                 )
                 if (plan != null) {
                     _routePlan.value = plan
@@ -78,13 +80,14 @@ class ChallengeViewModel : ViewModel() {
         origin: LatLng,
         selectedSteps: Int,
         heightCm: Int,
-        isRoundTrip: Boolean = true
+        isRoundTrip: Boolean = true,
+        strictTolerance: Boolean = false
     ) {
         routeJob?.cancel()
         _routePlan.value = null
         resetTimer()
         _phase.value = ChallengePhase.PREVIEW
-        generateRoute(origin, selectedSteps, heightCm, isRoundTrip)
+        generateRoute(origin, selectedSteps, heightCm, isRoundTrip, strictTolerance)
     }
 
     fun acceptRoute() {
@@ -112,6 +115,48 @@ class ChallengeViewModel : ViewModel() {
                         returnDistanceMeters = freshReturn.distanceMeters
                     )
                 }
+            }
+        }
+    }
+
+    /**
+     * Recalculates the active leg (outbound -> targetPoint, or return -> startPoint) from
+     * the user's current position when they wander off-route.
+     */
+    fun rerouteFromCurrentPosition(currentPos: LatLng, onResult: (Boolean) -> Unit = {}) {
+        val currentPlan = _routePlan.value ?: run {
+            onResult(false)
+            return
+        }
+        val currentPhase = _phase.value
+        if (currentPhase == ChallengePhase.PREVIEW) {
+            onResult(false)
+            return
+        }
+        viewModelScope.launch {
+            val destination = if (currentPhase == ChallengePhase.ACTIVE_OUTBOUND) {
+                currentPlan.targetPoint
+            } else {
+                currentPlan.startPoint
+            }
+            val freshLeg = runCatching {
+                OsrmClient.fetchWalkingRoute(currentPos, destination)
+            }.getOrNull()
+            if (freshLeg != null && freshLeg.points.size >= 2) {
+                _routePlan.value = if (currentPhase == ChallengePhase.ACTIVE_OUTBOUND) {
+                    currentPlan.copy(
+                        outboundPoints = freshLeg.points,
+                        outboundDistanceMeters = freshLeg.distanceMeters
+                    )
+                } else {
+                    currentPlan.copy(
+                        returnPoints = freshLeg.points,
+                        returnDistanceMeters = freshLeg.distanceMeters
+                    )
+                }
+                onResult(true)
+            } else {
+                onResult(false)
             }
         }
     }

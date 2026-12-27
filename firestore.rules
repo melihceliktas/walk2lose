@@ -151,9 +151,12 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
           'id', 'creatorUid', 'creatorName', 'opponentUid', 'opponentName',
           'targetSteps', 'isRoundTrip', 'status', 'creatorSteps',
-          'opponentSteps', 'creatorLat', 'creatorLng', 'creatorLocationUpdatedAt',
+          'opponentSteps', 'creatorDurationSec', 'opponentDurationSec',
+          'creatorCalories', 'opponentCalories', 'creatorFinished', 'opponentFinished',
+          'creatorLat', 'creatorLng', 'creatorLocationUpdatedAt',
           'opponentLat', 'opponentLng', 'opponentLocationUpdatedAt',
-          'shareLocation', 'winnerUid', 'createdAtMillis', 'startedAtMillis'
+          'shareLocation', 'winnerUid', 'createdAtMillis', 'startedAtMillis',
+          'completedAtMillis'
         ]) &&
         hasRequiredFields([
           'id', 'creatorUid', 'creatorName', 'opponentUid', 'opponentName',
@@ -170,6 +173,12 @@ service cloud.firestore {
         data.status in ['pending', 'open', 'active', 'declined', 'completed', 'cancelled'] &&
         data.creatorSteps is number && data.creatorSteps >= 0 && data.creatorSteps <= 500000 &&
         data.opponentSteps is number && data.opponentSteps >= 0 && data.opponentSteps <= 500000 &&
+        (!('creatorDurationSec' in data) || (data.creatorDurationSec is number && data.creatorDurationSec >= 0 && data.creatorDurationSec <= 86400)) &&
+        (!('opponentDurationSec' in data) || (data.opponentDurationSec is number && data.opponentDurationSec >= 0 && data.opponentDurationSec <= 86400)) &&
+        (!('creatorCalories' in data) || (data.creatorCalories is number && data.creatorCalories >= 0 && data.creatorCalories <= 100000)) &&
+        (!('opponentCalories' in data) || (data.opponentCalories is number && data.opponentCalories >= 0 && data.opponentCalories <= 100000)) &&
+        (!('creatorFinished' in data) || data.creatorFinished is bool) &&
+        (!('opponentFinished' in data) || data.opponentFinished is bool) &&
         (!('creatorLat' in data) || (data.creatorLat is number && data.creatorLat >= -90 && data.creatorLat <= 90)) &&
         (!('creatorLng' in data) || (data.creatorLng is number && data.creatorLng >= -180 && data.creatorLng <= 180)) &&
         (!('creatorLocationUpdatedAt' in data) || (data.creatorLocationUpdatedAt is number && data.creatorLocationUpdatedAt >= 0)) &&
@@ -179,7 +188,8 @@ service cloud.firestore {
         (!('shareLocation' in data) || data.shareLocation is bool) &&
         data.winnerUid is string && data.winnerUid.size() <= 128 &&
         data.createdAtMillis is number && data.createdAtMillis >= 0 &&
-        (!('startedAtMillis' in data) || (data.startedAtMillis is number && data.startedAtMillis >= 0));
+        (!('startedAtMillis' in data) || (data.startedAtMillis is number && data.startedAtMillis >= 0)) &&
+        (!('completedAtMillis' in data) || (data.completedAtMillis is number && data.completedAtMillis >= 0));
     }
 
     function isChatParticipant(roomId) {
@@ -311,6 +321,11 @@ service cloud.firestore {
             (request.auth.uid == resource.data.creatorUid || request.auth.uid == resource.data.opponentUid) &&
             request.resource.data.opponentUid == resource.data.opponentUid &&
             request.resource.data.status in ['active', 'completed', 'cancelled']) ||
+          (resource.data.status == 'completed' &&
+            (request.auth.uid == resource.data.creatorUid || request.auth.uid == resource.data.opponentUid) &&
+            request.resource.data.opponentUid == resource.data.opponentUid &&
+            request.resource.data.status == 'completed' &&
+            request.resource.data.winnerUid == resource.data.winnerUid) ||
           (resource.data.status == 'open' &&
             resource.data.opponentUid == '' &&
             request.auth.uid != resource.data.creatorUid &&

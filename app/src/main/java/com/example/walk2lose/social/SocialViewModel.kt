@@ -672,8 +672,9 @@ class SocialViewModel : ViewModel() {
     }
 
     /**
-     * Atomically records a player's final duel steps and marks the duel completed + sets
-     * winnerUid if not already claimed by the opponent (strictly respecting firestore.rules).
+     * Atomically records a player's final duel metrics (steps, duration, calories) and marks
+     * the duel completed + sets winnerUid if not already claimed.
+     * Gracefully falls back to legacy fields if updated firestore.rules are not deployed yet.
      */
     fun completeDuelForPlayer(
         duelId: String,
@@ -694,37 +695,77 @@ class SocialViewModel : ViewModel() {
         }
         val docRef = firestore.collection("duel_challenges").document(duelId)
         val safeSteps = finalSteps.coerceIn(0, 500000)
+        val safeDuration = durationSec.coerceIn(1, 86400)
+        val safeCalories = calories.coerceIn(0, 100000)
+        val now = System.currentTimeMillis()
 
-        firestore.runTransaction { tx ->
-            val snap = tx.get(docRef)
-            if (!snap.exists()) return@runTransaction
-            val currentStatus = snap.getString("status").orEmpty()
-            if (currentStatus != "active") return@runTransaction
+        fun runCompletionTx(includeRichMetrics: Boolean, onComplete: (Boolean, Exception?) -> Unit) {
+            firestore.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                if (!snap.exists()) return@runTransaction
+                val currentStatus = snap.getString("status").orEmpty()
+                if (!includeRichMetrics && currentStatus != "active") return@runTransaction
+                if (includeRichMetrics && currentStatus != "active" && currentStatus != "completed") return@runTransaction
 
-            val creatorUid = snap.getString("creatorUid").orEmpty()
-            val opponentUid = snap.getString("opponentUid").orEmpty()
-            val existingWinner = snap.getString("winnerUid").orEmpty()
-            val existingCreatorSteps = (snap.getLong("creatorSteps") ?: 0L).toInt()
-            val existingOpponentSteps = (snap.getLong("opponentSteps") ?: 0L).toInt()
+                val creatorUid = snap.getString("creatorUid").orEmpty()
+                val opponentUid = snap.getString("opponentUid").orEmpty()
+                val existingWinner = snap.getString("winnerUid").orEmpty()
+                val existingCreatorSteps = (snap.getLong("creatorSteps") ?: 0L).toInt()
+                val existingOpponentSteps = (snap.getLong("opponentSteps") ?: 0L).toInt()
 
-            val updates = hashMapOf<String, Any>()
-            when (uid) {
-                creatorUid -> updates["creatorSteps"] = maxOf(safeSteps, existingCreatorSteps)
-                opponentUid -> updates["opponentSteps"] = maxOf(safeSteps, existingOpponentSteps)
-                else -> return@runTransaction
+                val updates = hashMapOf<String, Any>()
+                when (uid) {
+                    creatorUid -> {
+                        updates["creatorSteps"] = maxOf(safeSteps, existingCreatorSteps)
+                        if (includeRichMetrics) {
+                            updates["creatorDurationSec"] = safeDuration
+                            updates["creatorCalories"] = safeCalories
+                            updates["creatorFinished"] = true
+                        }
+                    }
+                    opponentUid -> {
+                        updates["opponentSteps"] = maxOf(safeSteps, existingOpponentSteps)
+                        if (includeRichMetrics) {
+                            updates["opponentDurationSec"] = safeDuration
+                            updates["opponentCalories"] = safeCalories
+                            updates["opponentFinished"] = true
+                        }
+                    }
+                    else -> return@runTransaction
+                }
+
+                if (existingWinner.isBlank() && (markWinnerIfUnset || safeSteps >= targetSteps)) {
+                    updates["winnerUid"] = uid
+                    updates["status"] = "completed"
+                    if (includeRichMetrics) {
+                        updates["completedAtMillis"] = now
+                    }
+                }
+
+                tx.update(docRef, updates)
+            }.addOnCompleteListener { task ->
+                onComplete(task.isSuccessful, task.exception)
             }
+        }
 
-            if (existingWinner.isBlank() && (markWinnerIfUnset || safeSteps >= targetSteps)) {
-                updates["winnerUid"] = uid
-                updates["status"] = "completed"
+        runCompletionTx(includeRichMetrics = true) { ok, err ->
+            if (ok) {
+                onDone()
+            } else {
+                val isPermissionDenied = err is com.google.firebase.firestore.FirebaseFirestoreException &&
+                    err.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (isPermissionDenied) {
+                    runCompletionTx(includeRichMetrics = false) { fallbackOk, fallbackErr ->
+                        if (!fallbackOk) {
+                            Log.e("SocialVM", "Error completing duel (legacy fallback)", fallbackErr)
+                        }
+                        onDone()
+                    }
+                } else {
+                    Log.e("SocialVM", "Error completing duel for player", err)
+                    onDone()
+                }
             }
-
-            tx.update(docRef, updates)
-        }.addOnCompleteListener {
-            if (!it.isSuccessful) {
-                Log.e("SocialVM", "Error completing duel for player", it.exception)
-            }
-            onDone()
         }
     }
 
